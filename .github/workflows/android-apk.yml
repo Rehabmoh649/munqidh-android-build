@@ -1,0 +1,65 @@
+name: Build Munqidh Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - name: Check out build files
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Extract Munqidh source archive
+        run: |
+          test -f Munqidh-Android-Live-Supabase.zip
+          mkdir -p extracted
+          unzip -q Munqidh-Android-Live-Supabase.zip -d extracted
+          test -f extracted/munqidh-android/app/build.gradle
+          test -f extracted/munqidh-android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        working-directory: extracted/munqidh-android
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK package
+        run: |
+          APK="extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | sed -n '1,20p'
+          sha256sum "$APK" | tee apk-sha256.txt
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Munqidh-debug-APK
+          path: |
+            extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk
+            apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 7
