@@ -2,8 +2,6 @@ name: Build Munqidh Android APK
 
 on:
   workflow_dispatch:
-  # Optional: automatically build a new APK whenever the source archive or
-  # this workflow is updated on the main branch.
   push:
     branches:
       - main
@@ -20,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build and package Munqidh APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -34,35 +32,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub's ubuntu-24.04 hosted image already includes Android SDK
-      # Platform 34 and Build Tools 34.0.0. Do not run setup-android here:
-      # the previous workflow tried to install the removed legacy "tools"
-      # package and failed with "Failed to find package 'tools'".
-      - name: Use preinstalled Android SDK
+      - name: Verify preinstalled Android SDK
         shell: bash
         run: |
           set -euo pipefail
-
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
           echo "${SDK_ROOT}/platform-tools" >> "${GITHUB_PATH}"
-
-          echo "Android SDK root: ${SDK_ROOT}"
-          test -d "${SDK_ROOT}/platforms/android-34" || {
-            echo "ERROR: Android SDK Platform 34 was not found on this runner."
-            ls -la "${SDK_ROOT}/platforms" || true
-            exit 1
-          }
-          test -d "${SDK_ROOT}/build-tools/34.0.0" || {
-            echo "ERROR: Android Build Tools 34.0.0 were not found on this runner."
-            ls -la "${SDK_ROOT}/build-tools" || true
-            exit 1
-          }
+          echo "Android SDK: ${SDK_ROOT}"
+          test -d "${SDK_ROOT}/platforms/android-34"
+          test -d "${SDK_ROOT}/build-tools/34.0.0"
           test -x "${SDK_ROOT}/build-tools/34.0.0/aapt"
-          test -x "${SDK_ROOT}/platform-tools/adb"
           "${SDK_ROOT}/build-tools/34.0.0/aapt" version
-          "${SDK_ROOT}/platform-tools/adb" version
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -73,17 +55,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           ARCHIVE="Munqidh-Android-Live-Supabase.zip"
-          test -s "${ARCHIVE}" || {
-            echo "ERROR: ${ARCHIVE} is missing from the repository root."
-            exit 1
-          }
-
+          test -s "${ARCHIVE}"
           unzip -tq "${ARCHIVE}"
           mkdir -p extracted
           unzip -q "${ARCHIVE}" -d extracted
-
           PROJECT_DIR="extracted/munqidh-android"
           test -f "${PROJECT_DIR}/settings.gradle"
           test -f "${PROJECT_DIR}/build.gradle"
@@ -91,6 +67,54 @@ jobs:
           test -f "${PROJECT_DIR}/app/src/main/AndroidManifest.xml"
           test -f "${PROJECT_DIR}/app/src/main/assets/index.html"
           test -f "${PROJECT_DIR}/app/src/main/assets/supabase-config.js"
+          echo "Project files validated."
 
-          echo "PROJECT_DIR=${PROJECT_DIR}" >> "${GITHUB_ENV}"
-          echo "Munqidh source archive validated and extracted."
+      - name: Enable AndroidX
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROPERTIES="extracted/munqidh-android/gradle.properties"
+          touch "${PROPERTIES}"
+          if ! grep -qx 'android.useAndroidX=true' "${PROPERTIES}"; then
+            printf '\nandroid.useAndroidX=true\n' >> "${PROPERTIES}"
+          fi
+          cat "${PROPERTIES}"
+
+      - name: Verify Java and Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          gradle --version
+
+      - name: Build debug APK
+        working-directory: extracted/munqidh-android
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace --warning-mode all :app:assembleDebug
+
+      - name: Verify APK and calculate checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="${ANDROID_HOME}/build-tools/34.0.0/aapt"
+          test -s "${APK}" || {
+            echo "APK was not generated. Build outputs:"
+            find extracted/munqidh-android/app/build/outputs -maxdepth 6 -type f -print || true
+            exit 1
+          }
+          "${AAPT}" dump badging "${APK}" | sed -n '1,20p'
+          mkdir -p release
+          cp "${APK}" release/Munqidh-debug.apk
+          sha256sum release/Munqidh-debug.apk | tee release/apk-sha256.txt
+          ls -lh release/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Munqidh-debug-APK
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
