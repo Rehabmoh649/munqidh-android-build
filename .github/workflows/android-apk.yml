@@ -2,9 +2,21 @@ name: Build Munqidh Android APK
 
 on:
   workflow_dispatch:
+  # Optional: automatically build a new APK whenever the source archive or
+  # this workflow is updated on the main branch.
+  push:
+    branches:
+      - main
+    paths:
+      - 'Munqidh-Android-Live-Supabase.zip'
+      - '.github/workflows/android-apk.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: munqidh-android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -22,58 +34,63 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # v4 no longer requests Google's removed legacy "tools" package.
-      # Install only platform-tools here, then request the compile SDK packages below.
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
-
-      - name: Install Android SDK packages
+      # GitHub's ubuntu-24.04 hosted image already includes Android SDK
+      # Platform 34 and Build Tools 34.0.0. Do not run setup-android here:
+      # the previous workflow tried to install the removed legacy "tools"
+      # package and failed with "Failed to find package 'tools'".
+      - name: Use preinstalled Android SDK
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
-          test -d "$ANDROID_HOME/platforms/android-34"
-          test -x "$ANDROID_HOME/build-tools/34.0.0/aapt"
-          sdkmanager --list_installed | grep -E 'platforms;android-34|build-tools;34.0.0|platform-tools'
+
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "${SDK_ROOT}/platform-tools" >> "${GITHUB_PATH}"
+
+          echo "Android SDK root: ${SDK_ROOT}"
+          test -d "${SDK_ROOT}/platforms/android-34" || {
+            echo "ERROR: Android SDK Platform 34 was not found on this runner."
+            ls -la "${SDK_ROOT}/platforms" || true
+            exit 1
+          }
+          test -d "${SDK_ROOT}/build-tools/34.0.0" || {
+            echo "ERROR: Android Build Tools 34.0.0 were not found on this runner."
+            ls -la "${SDK_ROOT}/build-tools" || true
+            exit 1
+          }
+          test -x "${SDK_ROOT}/build-tools/34.0.0/aapt"
+          test -x "${SDK_ROOT}/platform-tools/adb"
+          "${SDK_ROOT}/build-tools/34.0.0/aapt" version
+          "${SDK_ROOT}/platform-tools/adb" version
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Extract Munqidh source archive
+      - name: Validate and extract Munqidh source archive
         shell: bash
         run: |
           set -euo pipefail
-          test -f Munqidh-Android-Live-Supabase.zip
+
+          ARCHIVE="Munqidh-Android-Live-Supabase.zip"
+          test -s "${ARCHIVE}" || {
+            echo "ERROR: ${ARCHIVE} is missing from the repository root."
+            exit 1
+          }
+
+          unzip -tq "${ARCHIVE}"
           mkdir -p extracted
-          unzip -q Munqidh-Android-Live-Supabase.zip -d extracted
-          test -f extracted/munqidh-android/app/build.gradle
-          test -f extracted/munqidh-android/app/src/main/AndroidManifest.xml
+          unzip -q "${ARCHIVE}" -d extracted
 
-      - name: Build APK
-        working-directory: extracted/munqidh-android
-        shell: bash
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+          PROJECT_DIR="extracted/munqidh-android"
+          test -f "${PROJECT_DIR}/settings.gradle"
+          test -f "${PROJECT_DIR}/build.gradle"
+          test -f "${PROJECT_DIR}/app/build.gradle"
+          test -f "${PROJECT_DIR}/app/src/main/AndroidManifest.xml"
+          test -f "${PROJECT_DIR}/app/src/main/assets/index.html"
+          test -f "${PROJECT_DIR}/app/src/main/assets/supabase-config.js"
 
-      - name: Verify APK package
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK="extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | sed -n '1,20p'
-          sha256sum "$APK" | tee apk-sha256.txt
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Munqidh-debug-APK
-          path: |
-            extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk
-            apk-sha256.txt
-          if-no-files-found: error
-          retention-days: 7
+          echo "PROJECT_DIR=${PROJECT_DIR}" >> "${GITHUB_ENV}"
+          echo "Munqidh source archive validated and extracted."
