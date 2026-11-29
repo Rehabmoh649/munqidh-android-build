@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: munqidh-android-apk-${{ github.ref }}
+  group: munqidh-android-apk-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
