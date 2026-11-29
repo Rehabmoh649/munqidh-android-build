@@ -10,6 +10,8 @@ on:
       - 'assets/munqidh-icon.svg'
       - 'assets/munqidh-icon-foreground.svg'
       - 'scripts/patch-android-qr.py'
+      - 'scripts/patch-android-roles.py'
+      - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -159,8 +161,8 @@ jobs:
           gradle_file = project / "app/build.gradle"
           gradle_text = gradle_file.read_text(encoding="utf-8")
           import re
-          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 7", gradle_text, count=1)
-          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.6"', gradle_text, count=1)
+          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 8", gradle_text, count=1)
+          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.7"', gradle_text, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit("Could not set the Munqidh app version safely")
           gradle_file.write_text(gradle_text, encoding="utf-8")
@@ -219,6 +221,12 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/patch-android-qr.py
+
+      - name: Apply database-assigned doctor and paramedic roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-roles.py
 
       - name: Enable AndroidX
         shell: bash
