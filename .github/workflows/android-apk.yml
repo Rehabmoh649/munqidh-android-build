@@ -9,6 +9,7 @@ on:
       - 'Munqidh-Android-Live-Supabase.zip'
       - 'assets/munqidh-icon.svg'
       - 'assets/munqidh-icon-foreground.svg'
+      - 'scripts/patch-android-qr.py'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -158,8 +159,8 @@ jobs:
           gradle_file = project / "app/build.gradle"
           gradle_text = gradle_file.read_text(encoding="utf-8")
           import re
-          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 6", gradle_text, count=1)
-          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.5"', gradle_text, count=1)
+          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 7", gradle_text, count=1)
+          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.6"', gradle_text, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit("Could not set the Munqidh app version safely")
           gradle_file.write_text(gradle_text, encoding="utf-8")
@@ -212,6 +213,12 @@ jobs:
           html.write_text(updated, encoding="utf-8")
           print("Disabled automatic five-minute sign-out; MFA and backend AAL2 checks remain enabled.")
           PY
+
+      - name: Add native Android QR camera scanner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-qr.py
 
       - name: Enable AndroidX
         shell: bash
