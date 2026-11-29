@@ -55,21 +55,6 @@ jobs:
           test -x "${SDK_ROOT}/build-tools/34.0.0/aapt"
           "${SDK_ROOT}/build-tools/34.0.0/aapt" version
 
-      - name: Restore persistent Android debug signing identity
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: munqidh-android-debug-keystore-v1
-
-      - name: Create the debug signing identity once when no cached key exists
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "${HOME}/.android"
-          if [ ! -s "${HOME}/.android/debug.keystore" ]; then
-            keytool -genkeypair -v -keystore "${HOME}/.android/debug.keystore" -storetype JKS -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Munqidh Android Debug,O=Munqidh,C=YE"
-          fi
-          keytool -list -v -keystore "${HOME}/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -E "SHA256:|Valid from:"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -300,26 +285,43 @@ jobs:
           set -euo pipefail
           gradle --no-daemon --stacktrace --warning-mode all :app:assembleDebug
 
+      - name: Sign APK with the private release keystore
+        shell: bash
+        env:
+          MUNQIDH_KEYSTORE_BASE64: ${{ secrets.MUNQIDH_SIGNING_KEYSTORE_BASE64 }}
+          MUNQIDH_KEYSTORE_PASSWORD: ${{ secrets.MUNQIDH_SIGNING_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MUNQIDH_KEYSTORE_BASE64}" ] || [ -z "${MUNQIDH_KEYSTORE_PASSWORD}" ]; then
+            echo "Missing signing secrets. Add MUNQIDH_SIGNING_KEYSTORE_BASE64 and MUNQIDH_SIGNING_KEYSTORE_PASSWORD in Repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          APK="extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
+          test -s "${APK}"
+          mkdir -p "${RUNNER_TEMP}/munqidh-signing" release
+          KEYSTORE="${RUNNER_TEMP}/munqidh-signing/munqidh-release.jks"
+          printf '%s' "${MUNQIDH_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE}"
+          test -s "${KEYSTORE}"
+          "${APKSIGNER}" sign --ks "${KEYSTORE}" --ks-key-alias munqidh-release --ks-pass env:MUNQIDH_KEYSTORE_PASSWORD --key-pass env:MUNQIDH_KEYSTORE_PASSWORD --out release/Munqidh.apk "${APK}"
+          "${APKSIGNER}" verify --verbose release/Munqidh.apk
+          rm -f "${KEYSTORE}"
+
       - name: Verify APK, launcher icon, signature, and checksum
         shell: bash
         run: |
           set -euo pipefail
-          APK="extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk"
+          APK="release/Munqidh.apk"
           AAPT="${ANDROID_HOME}/build-tools/34.0.0/aapt"
           APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
-          test -s "${APK}" || {
-            echo "APK was not generated. Build outputs:"
-            find extracted/munqidh-android/app/build/outputs -maxdepth 6 -type f -print || true
-            exit 1
-          }
+          test -s "${APK}" || exit 1
           "${AAPT}" dump badging "${APK}" | tee release-badging.txt
           grep -q "package: name='com.munqidh.app'" release-badging.txt
+          grep -q "versionName='2.1'" release-badging.txt
           grep -q "application-label:'Munqidh'" release-badging.txt
           grep -q "application-icon" release-badging.txt
           "${APKSIGNER}" verify --verbose "${APK}"
-          mkdir -p release
-          cp "${APK}" release/Munqidh.apk
-          sha256sum release/Munqidh.apk | tee release/apk-sha256.txt
+          sha256sum "${APK}" | tee release/apk-sha256.txt
           ls -lh release/
 
       - name: Upload installable Android APK
