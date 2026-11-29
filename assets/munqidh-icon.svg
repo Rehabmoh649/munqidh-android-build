@@ -1,8 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <title>Munqidh internal medical heart icon</title>
-  <rect width="512" height="512" rx="112" fill="#0D7377"/>
-  <g transform="translate(64 64) scale(16)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 21s-7-4.6-9.2-9A5.4 5.4 0 0 1 12 6.6 5.4 5.4 0 0 1 21.2 12C19 16.4 12 21 12 21z"/>
-    <path d="M7.5 12h3l1.2-2.4 1.8 4.2 1.1-1.8h2"/>
+  <title>Munqidh medical heart and ECG app icon</title>
+  <defs>
+    <linearGradient id="munqidhTeal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12A9A2"/>
+      <stop offset="1" stop-color="#07595E"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#munqidhTeal)"/>
+
+  <g fill="none" stroke="#FFFFFF" stroke-width="23" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 382
+      C239 366 142 295 142 216
+      C142 169 174 137 216 137
+      C234 137 248 145 256 159
+      C264 145 278 137 296 137
+      C338 137 370 169 370 216
+      C370 295 273 366 256 382 Z"/>
+    <path d="M178 258 H222 L242 220 L270 292 L288 252 H334"/>
   </g>
 </svg>
