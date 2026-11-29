@@ -136,12 +136,22 @@ jobs:
           adaptive.mkdir(parents=True, exist_ok=True)
           icon_xml = f'''<?xml version="1.0" encoding="utf-8"?>
           <adaptive-icon xmlns:android="{android_ns}">
-              <background android:drawable="@color/munqidh_launcher_background" />
+              <background android:drawable="@drawable/munqidh_launcher_background" />
               <foreground android:drawable="@mipmap/ic_launcher_foreground" />
           </adaptive-icon>
           '''
           (adaptive / "ic_launcher.xml").write_text(icon_xml, encoding="utf-8")
           (adaptive / "ic_launcher_round.xml").write_text(icon_xml, encoding="utf-8")
+
+          # Match the SVG teal gradient on adaptive-icon launchers.
+          drawable = res / "drawable"
+          drawable.mkdir(parents=True, exist_ok=True)
+          background_xml = f'''<?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient android:type="linear" android:angle="315" android:startColor="#12A9A2" android:endColor="#07595E" />
+          </shape>
+          '''
+          (drawable / "munqidh_launcher_background.xml").write_text(background_xml, encoding="utf-8")
 
           values = res / "values"
           values.mkdir(parents=True, exist_ok=True)
@@ -163,8 +173,8 @@ jobs:
           gradle_file = project / "app/build.gradle"
           gradle_text = gradle_file.read_text(encoding="utf-8")
           import re
-          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 9", gradle_text, count=1)
-          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.8"', gradle_text, count=1)
+          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 10", gradle_text, count=1)
+          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.9"', gradle_text, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit("Could not set the Munqidh app version safely")
           gradle_file.write_text(gradle_text, encoding="utf-8")
