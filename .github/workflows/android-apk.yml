@@ -216,7 +216,7 @@ jobs:
           source = source.replace(old, new, 1)
           source = source.replace(
               "  var IDLE_TIMEOUT_MS = 5 * 60 * 1000;",
-              "  // No automatic idle sign-out: keep the encrypted, verified device session.\\n  var IDLE_TIMEOUT_MS = null;",
+              "  // No automatic idle sign-out: keep the encrypted, verified device session.",
               1
           )
           html.write_text(source, encoding="utf-8")
