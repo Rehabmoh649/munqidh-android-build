@@ -1,0 +1,445 @@
+name: Build Munqidh iOS
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Munqidh-Android-Live-Supabase.zip'
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare iOS project from existing Munqidh source
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf work ios-source
+          mkdir -p work ios-source/Munqidh/Assets
+          unzip -q Munqidh-Android-Live-Supabase.zip -d work
+          cp work/munqidh-android/app/src/main/assets/index.html ios-source/Munqidh/Assets/index.html
+          cp work/munqidh-android/app/src/main/assets/supabase-config.js ios-source/Munqidh/Assets/supabase-config.js
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("ios-source/Munqidh/Assets/index.html")
+          s = p.read_text()
+          old = """  if(window.AndroidStorage && window.AndroidStorage.authSecureGet){
+              authStorage = {
+                getItem: async function(key){ return window.AndroidStorage.authSecureGet(key) || null; },
+                setItem: async function(key, value){
+                  if(window.AndroidStorage.authSecureSet(key, value) !== true) throw new Error("Secure session storage failed");
+                },
+                removeItem: async function(key){ window.AndroidStorage.authSecureDelete(key); }
+              };
+            }"""
+          new = """  if(window.AndroidStorage && window.AndroidStorage.authSecureGet){
+              authStorage = {
+                getItem: async function(key){ return window.AndroidStorage.authSecureGet(key) || null; },
+                setItem: async function(key, value){
+                  if(window.AndroidStorage.authSecureSet(key, value) !== true) throw new Error("Secure session storage failed");
+                },
+                removeItem: async function(key){ window.AndroidStorage.authSecureDelete(key); }
+              };
+            } else if(window.MunqidhKeychain && window.MunqidhKeychain.authSecureGet){
+              authStorage = {
+                getItem: async function(key){ return (await window.MunqidhKeychain.authSecureGet(key)) || null; },
+                setItem: async function(key, value){
+                  if((await window.MunqidhKeychain.authSecureSet(key, value)) !== true) throw new Error("iOS Keychain session storage failed");
+                },
+                removeItem: async function(key){ await window.MunqidhKeychain.authSecureDelete(key); }
+              };
+            }"""
+          if s.count(old) != 1:
+              raise SystemExit(f"Expected exactly one Android auth storage block; found {s.count(old)}")
+          p.write_text(s.replace(old, new))
+          PY
+
+          cat > ios-source/Munqidh/AppDelegate.swift <<'SWIFT'
+          import UIKit
+
+          @main
+          final class AppDelegate: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+
+              func application(
+                  _ application: UIApplication,
+                  didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+              ) -> Bool {
+                  let window = UIWindow(frame: UIScreen.main.bounds)
+                  window.rootViewController = MunqidhViewController()
+                  self.window = window
+                  window.makeKeyAndVisible()
+                  return true
+              }
+
+              func application(
+                  _ app: UIApplication,
+                  open url: URL,
+                  options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+              ) -> Bool {
+                  (window?.rootViewController as? MunqidhViewController)?.handleAuthCallback(url)
+                  return true
+              }
+          }
+          SWIFT
+
+          cat > ios-source/Munqidh/MunqidhViewController.swift <<'SWIFT'
+          import UIKit
+          import WebKit
+
+          final class MunqidhViewController: UIViewController, WKNavigationDelegate {
+              private var webView: WKWebView!
+              private let keychainHandler = KeychainMessageHandler()
+
+              private static let bridgeScript = """
+              (() => {
+                const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.munqidhKeychain;
+                if (!bridge) return;
+                window.MunqidhKeychain = {
+                  authSecureGet: async (key) => await bridge.postMessage({ operation: "get", scope: "auth", key: String(key) }),
+                  authSecureSet: async (key, value) => await bridge.postMessage({ operation: "set", scope: "auth", key: String(key), value: String(value) }),
+                  authSecureDelete: async (key) => await bridge.postMessage({ operation: "delete", scope: "auth", key: String(key) })
+                };
+              })();
+              """
+
+              override func viewDidLoad() {
+                  super.viewDidLoad()
+                  view.backgroundColor = .systemBackground
+
+                  let content = WKUserContentController()
+                  content.addScriptMessageHandler(
+                      keychainHandler,
+                      contentWorld: .page,
+                      name: "munqidhKeychain"
+                  )
+                  content.addUserScript(WKUserScript(
+                      source: Self.bridgeScript,
+                      injectionTime: .atDocumentStart,
+                      forMainFrameOnly: true
+                  ))
+
+                  let configuration = WKWebViewConfiguration()
+                  configuration.userContentController = content
+                  configuration.websiteDataStore = .default()
+                  configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+
+                  webView = WKWebView(frame: .zero, configuration: configuration)
+                  webView.navigationDelegate = self
+                  webView.allowsBackForwardNavigationGestures = true
+                  webView.scrollView.contentInsetAdjustmentBehavior = .never
+                  webView.isOpaque = false
+                  webView.backgroundColor = .systemBackground
+                  webView.scrollView.backgroundColor = .systemBackground
+                  webView.translatesAutoresizingMaskIntoConstraints = false
+                  view.addSubview(webView)
+
+                  NSLayoutConstraint.activate([
+                      webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                      webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                      webView.topAnchor.constraint(equalTo: view.topAnchor),
+                      webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+                  ])
+
+                  guard let htmlURL = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Assets"),
+                        let assetsURL = Bundle.main.url(forResource: "Assets", withExtension: nil) else {
+                      showLoadError("Munqidh app files are missing. Please reinstall the app.")
+                      return
+                  }
+                  webView.loadFileURL(htmlURL, allowingReadAccessTo: assetsURL)
+              }
+
+              func handleAuthCallback(_ url: URL) {
+                  guard url.scheme?.lowercased() == "com.munqidh.app",
+                        url.host?.lowercased() == "auth",
+                        url.path == "/callback",
+                        let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                        let code = components.queryItems?.first(where: { $0.name == "code" })?.value else {
+                      return
+                  }
+                  let type = components.queryItems?.first(where: { $0.name == "type" })?.value ?? ""
+                  guard let codeJSON = Self.jsonLiteral(code),
+                        let typeJSON = Self.jsonLiteral(type) else { return }
+
+                  DispatchQueue.main.async { [weak self] in
+                      let script = """
+                      (function(){
+                        if (window.MunqidhAuth && window.MunqidhAuth.handleCallbackCode) {
+                          window.MunqidhAuth.handleCallbackCode(\(codeJSON), \(typeJSON))
+                            .catch(function(){ alert('Could not complete email verification. Please sign in again.'); });
+                        }
+                      })();
+                      """
+                      self?.webView.evaluateJavaScript(script, completionHandler: nil)
+                  }
+              }
+
+              func webView(
+                  _ webView: WKWebView,
+                  decidePolicyFor navigationAction: WKNavigationAction,
+                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+              ) {
+                  guard let url = navigationAction.request.url else {
+                      decisionHandler(.cancel)
+                      return
+                  }
+                  if url.isFileURL {
+                      decisionHandler(.allow)
+                      return
+                  }
+                  if url.scheme?.lowercased() == "com.munqidh.app" {
+                      handleAuthCallback(url)
+                      decisionHandler(.cancel)
+                      return
+                  }
+                  if ["https", "http", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
+                      UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                  }
+                  decisionHandler(.cancel)
+              }
+
+              private func showLoadError(_ message: String) {
+                  let label = UILabel()
+                  label.text = message
+                  label.textAlignment = .center
+                  label.numberOfLines = 0
+                  label.textColor = .secondaryLabel
+                  label.translatesAutoresizingMaskIntoConstraints = false
+                  view.addSubview(label)
+                  NSLayoutConstraint.activate([
+                      label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+                      label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+                      label.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+                  ])
+              }
+
+              private static func jsonLiteral(_ value: String) -> String? {
+                  guard let data = try? JSONSerialization.data(withJSONObject: [value], options: [.fragmentsAllowed]),
+                        let array = try? JSONSerialization.jsonObject(with: data) as? [String],
+                        let decoded = array.first,
+                        let encoded = try? JSONSerialization.data(withJSONObject: [decoded]),
+                        let text = String(data: encoded, encoding: .utf8) else { return nil }
+                  return String(text.dropFirst().dropLast())
+              }
+          }
+          SWIFT
+
+          cat > ios-source/Munqidh/KeychainMessageHandler.swift <<'SWIFT'
+          import Foundation
+          import Security
+          import WebKit
+
+          final class KeychainMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+              private let service = "com.munqidh.app.auth"
+
+              func userContentController(
+                  _ userContentController: WKUserContentController,
+                  didReceive message: WKScriptMessage,
+                  replyHandler: @escaping (Any?, String?) -> Void
+              ) {
+                  guard let body = message.body as? [String: Any],
+                        let operation = body["operation"] as? String,
+                        let scope = body["scope"] as? String,
+                        scope == "auth",
+                        let rawKey = body["key"] as? String,
+                        !rawKey.isEmpty,
+                        rawKey.count <= 240 else {
+                      replyHandler(nil, "Invalid Keychain request")
+                      return
+                  }
+
+                  let account = "auth.\(rawKey)"
+                  switch operation {
+                  case "get":
+                      let query: [String: Any] = [
+                          kSecClass as String: kSecClassGenericPassword,
+                          kSecAttrService as String: service,
+                          kSecAttrAccount as String: account,
+                          kSecReturnData as String: true,
+                          kSecMatchLimit as String: kSecMatchLimitOne
+                      ]
+                      var result: CFTypeRef?
+                      let status = SecItemCopyMatching(query as CFDictionary, &result)
+                      if status == errSecItemNotFound {
+                          replyHandler(NSNull(), nil)
+                      } else if status == errSecSuccess,
+                                let data = result as? Data,
+                                let value = String(data: data, encoding: .utf8) {
+                          replyHandler(value, nil)
+                      } else {
+                          replyHandler(nil, "Could not read secure session from iOS Keychain")
+                      }
+
+                  case "set":
+                      guard let value = body["value"] as? String,
+                            let data = value.data(using: .utf8) else {
+                          replyHandler(nil, "Invalid Keychain value")
+                          return
+                      }
+                      let base: [String: Any] = [
+                          kSecClass as String: kSecClassGenericPassword,
+                          kSecAttrService as String: service,
+                          kSecAttrAccount as String: account
+                      ]
+                      let update: [String: Any] = [kSecValueData as String: data]
+                      let updateStatus = SecItemUpdate(base as CFDictionary, update as CFDictionary)
+                      if updateStatus == errSecItemNotFound {
+                          var add = base
+                          add[kSecValueData as String] = data
+                          add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+                          let addStatus = SecItemAdd(add as CFDictionary, nil)
+                          replyHandler(addStatus == errSecSuccess, addStatus == errSecSuccess ? nil : "Could not save secure session to iOS Keychain")
+                      } else {
+                          replyHandler(updateStatus == errSecSuccess, updateStatus == errSecSuccess ? nil : "Could not update secure session in iOS Keychain")
+                      }
+
+                  case "delete":
+                      let query: [String: Any] = [
+                          kSecClass as String: kSecClassGenericPassword,
+                          kSecAttrService as String: service,
+                          kSecAttrAccount as String: account
+                      ]
+                      let status = SecItemDelete(query as CFDictionary)
+                      replyHandler(status == errSecSuccess || status == errSecItemNotFound, status == errSecSuccess || status == errSecItemNotFound ? nil : "Could not remove secure session from iOS Keychain")
+
+                  default:
+                      replyHandler(nil, "Unsupported Keychain operation")
+                  }
+              }
+          }
+          SWIFT
+
+          cat > ios-source/Munqidh/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDisplayName</key>
+              <string>Munqidh</string>
+              <key>CFBundleExecutable</key>
+              <string>$(EXECUTABLE_NAME)</string>
+              <key>CFBundleIdentifier</key>
+              <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>Munqidh</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>1.0</string>
+              <key>CFBundleVersion</key>
+              <string>1</string>
+              <key>LSRequiresIPhoneOS</key>
+              <true/>
+              <key>UILaunchScreen</key>
+              <dict/>
+              <key>UISupportedInterfaceOrientations</key>
+              <array>
+                  <string>UIInterfaceOrientationPortrait</string>
+              </array>
+              <key>UISupportedInterfaceOrientations~ipad</key>
+              <array>
+                  <string>UIInterfaceOrientationPortrait</string>
+                  <string>UIInterfaceOrientationLandscapeLeft</string>
+                  <string>UIInterfaceOrientationLandscapeRight</string>
+              </array>
+              <key>UIViewControllerBasedStatusBarAppearance</key>
+              <true/>
+              <key>CFBundleURLTypes</key>
+              <array>
+                  <dict>
+                      <key>CFBundleURLName</key>
+                      <string>com.munqidh.app.auth</string>
+                      <key>CFBundleURLSchemes</key>
+                      <array>
+                          <string>com.munqidh.app</string>
+                      </array>
+                  </dict>
+              </array>
+          </dict>
+          </plist>
+          PLIST
+
+          cat > ios-source/Munqidh.xcodeproj_PLACEHOLDER <<'TXT'
+          Xcode project is generated in the next build step.
+          TXT
+
+          mkdir -p ios-source/Munqidh.xcodeproj
+          cat > ios-source/Munqidh.xcodeproj/project.pbxproj <<'PBX'
+          // !$*UTF8*$!
+          {
+            archiveVersion = 1;
+            objectVersion = 56;
+            objects = {
+              A00000000000000000000001 = { isa = PBXBuildFile; fileRef = A00000000000000000000011; };
+              A00000000000000000000002 = { isa = PBXBuildFile; fileRef = A00000000000000000000012; };
+              A00000000000000000000003 = { isa = PBXBuildFile; fileRef = A00000000000000000000013; };
+              A00000000000000000000004 = { isa = PBXBuildFile; fileRef = A00000000000000000000014; };
+              A00000000000000000000005 = { isa = PBXBuildFile; fileRef = A00000000000000000000015; };
+              A00000000000000000000011 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+              A00000000000000000000012 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MunqidhViewController.swift; sourceTree = "<group>"; };
+              A00000000000000000000013 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainMessageHandler.swift; sourceTree = "<group>"; };
+              A00000000000000000000014 = { isa = PBXFileReference; lastKnownFileType = text.html; path = index.html; sourceTree = "<group>"; };
+              A00000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "supabase-config.js"; sourceTree = "<group>"; };
+              A00000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = wrapper.application; path = Munqidh.app; sourceTree = BUILT_PRODUCTS_DIR; };
+              A00000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+              A00000000000000000000021 = { isa = PBXGroup; children = (A00000000000000000000022, A00000000000000000000023, A00000000000000000000017); sourceTree = "<group>"; };
+              A00000000000000000000022 = { isa = PBXGroup; path = Munqidh; sourceTree = "<group>"; children = (A00000000000000000000011, A00000000000000000000012, A00000000000000000000013, A00000000000000000000024); };
+              A00000000000000000000023 = { isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (A00000000000000000000016); };
+              A00000000000000000000024 = { isa = PBXGroup; path = Assets; sourceTree = "<group>"; children = (A00000000000000000000014, A00000000000000000000015); };
+              A00000000000000000000031 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000001, A00000000000000000000002, A00000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
+              A00000000000000000000032 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+              A00000000000000000000033 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000004, A00000000000000000000005); runOnlyForDeploymentPostprocessing = 0; };
+              A00000000000000000000041 = { isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000051; buildPhases = (A00000000000000000000031, A00000000000000000000032, A00000000000000000000033); buildRules = (); dependencies = (); name = Munqidh; productName = Munqidh; productReference = A00000000000000000000016; productType = "com.apple.product-type.application"; };
+              A00000000000000000000042 = { isa = PBXProject; attributes = { LastUpgradeCheck = 2600; TargetAttributes = { A00000000000000000000041 = { CreatedOnToolsVersion = 26.0; }; }; }; buildConfigurationList = A00000000000000000000052; compatibilityVersion = "Xcode 15.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A00000000000000000000021; productRefGroup = A00000000000000000000023; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000041); };
+              A00000000000000000000051 = { isa = XCConfigurationList; buildConfigurations = (A00000000000000000000061, A00000000000000000000062); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+              A00000000000000000000052 = { isa = XCConfigurationList; buildConfigurations = (A00000000000000000000063, A00000000000000000000064); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+              A00000000000000000000061 = { isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Munqidh/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; PRODUCT_BUNDLE_IDENTIFIER = com.munqidh.app; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+              A00000000000000000000062 = { isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Munqidh/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; PRODUCT_BUNDLE_IDENTIFIER = com.munqidh.app; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+              A00000000000000000000063 = { isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
+              A00000000000000000000064 = { isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Release; };
+            };
+            rootObject = A00000000000000000000042;
+          }
+          PBX
+
+          # Verify the property list and show project schemes.
+          plutil -lint ios-source/Munqidh/Info.plist
+          xcodebuild -list -project ios-source/Munqidh.xcodeproj
+
+      - name: Build iPhone simulator app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild             -project ios-source/Munqidh.xcodeproj             -scheme Munqidh             -configuration Release             -sdk iphonesimulator             -destination 'generic/platform=iOS Simulator'             -derivedDataPath build/Simulator             CODE_SIGNING_ALLOWED=NO             build | tee build-ios-simulator.log
+          mkdir -p artifacts
+          ditto -c -k --sequesterRsrc --keepParent             build/Simulator/Build/Products/Release-iphonesimulator/Munqidh.app             artifacts/Munqidh-iOS-Simulator.app.zip
+
+      - name: Build iPhone device app (unsigned)
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild             -project ios-source/Munqidh.xcodeproj             -scheme Munqidh             -configuration Release             -sdk iphoneos             -destination 'generic/platform=iOS'             -derivedDataPath build/Device             CODE_SIGNING_ALLOWED=NO             build | tee build-ios-device.log
+          ditto -c -k --sequesterRsrc --keepParent             build/Device/Build/Products/Release-iphoneos/Munqidh.app             artifacts/Munqidh-iOS-Device-Unsigned.app.zip
+
+      - name: Package iOS source project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ditto -c -k --sequesterRsrc --keepParent ios-source artifacts/Munqidh-iOS-Xcode-Project.zip
+          shasum -a 256 artifacts/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: munqidh-ios-build
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
