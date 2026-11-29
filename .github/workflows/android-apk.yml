@@ -67,17 +67,9 @@ jobs:
           set -euo pipefail
           mkdir -p "${HOME}/.android"
           if [ ! -s "${HOME}/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \\
-              -keystore "${HOME}/.android/debug.keystore" \\
-              -storetype JKS \\
-              -storepass android \\
-              -alias androiddebugkey \\
-              -keypass android \\
-              -keyalg RSA -keysize 2048 -validity 10000 \\
-              -dname "CN=Munqidh Android Debug,O=Munqidh,C=YE"
+            keytool -genkeypair -v -keystore "${HOME}/.android/debug.keystore" -storetype JKS -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Munqidh Android Debug,O=Munqidh,C=YE"
           fi
-          keytool -list -v -keystore "${HOME}/.android/debug.keystore" \\
-            -storepass android -alias androiddebugkey | grep -E "SHA256:|Valid from:"
+          keytool -list -v -keystore "${HOME}/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -E "SHA256:|Valid from:"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
