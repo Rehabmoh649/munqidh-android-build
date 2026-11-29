@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#06163A"/>
+      <stop offset=".58" stop-color="#06284A"/>
+      <stop offset="1" stop-color="#087F83"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="78%" cy="14%" r="74%">
+      <stop offset="0" stop-color="#12D8CC" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#12D8CC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#43F0DF"/>
+      <stop offset="1" stop-color="#00AFA9"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#00BEB6"/>
+      <stop offset=".55" stop-color="#24E7D6"/>
+      <stop offset="1" stop-color="#00AFA9"/>
+    </linearGradient>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <path d="M256 70 420 130 412 263c-6 99-67 164-156 207-89-43-150-108-156-207l-8-133Z"
+        fill="#061B3B" fill-opacity=".48" stroke="#F8FCFF" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M229 145h54v57h57v58h-57v57h-54v-57h-57v-58h57Z"
+        fill="url(#teal)" stroke="#C5FFF7" stroke-width="7" stroke-linejoin="round" filter="url(#softGlow)"/>
+  <path d="M105 333h92l23-27 27 56 28-104 29 104 25-29h78"
+        fill="none" stroke="#F7FCFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48 390c74 53 176 53 279-12 72-45 116-106 124-157"
+        fill="none" stroke="#003D53" stroke-opacity=".55" stroke-width="34" stroke-linecap="round"/>
+  <path d="M48 382c74 53 176 53 279-12 72-45 116-106 124-157"
+        fill="none" stroke="url(#orbit)" stroke-width="22" stroke-linecap="round" filter="url(#softGlow)"/>
+</svg>
