@@ -68,7 +68,7 @@ if "dispatchQrScanResult(String contents)" not in java:
 
     private void startQrScanner() {
         IntentIntegrator scanner = new IntentIntegrator(this);
-        scanner.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE_TYPES);
+        scanner.setDesiredBarcodeFormats(java.util.Collections.singletonList("QR_CODE"));
         scanner.setPrompt("Place the patient's Munqidh QR inside the frame");
         scanner.setBeepEnabled(false);
         scanner.setOrientationLocked(false);
