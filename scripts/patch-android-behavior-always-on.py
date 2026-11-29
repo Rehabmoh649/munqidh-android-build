@@ -1,6 +1,8 @@
 from pathlib import Path
 import re
 
+# Keep this patch deterministic across rebuilds; signing identity is restored by Actions cache.
+
 PROJECT = Path("extracted/munqidh-android")
 HTML = PROJECT / "app/src/main/assets/index.html"
 page = HTML.read_text(encoding="utf-8")
