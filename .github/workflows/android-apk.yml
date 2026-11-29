@@ -15,6 +15,7 @@ on:
       - 'scripts/patch-android-behavior.py'
       - 'scripts/patch-android-behavior-always-on.py'
       - 'scripts/patch-android-ui.py'
+      - 'scripts/patch-android-lock-app.py'
       - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
 
@@ -176,8 +177,8 @@ jobs:
           gradle_file = project / "app/build.gradle"
           gradle_text = gradle_file.read_text(encoding="utf-8")
           import re
-          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 12", gradle_text, count=1)
-          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.1"', gradle_text, count=1)
+          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 13", gradle_text, count=1)
+          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.2"', gradle_text, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit("Could not set the Munqidh app version safely")
           gradle_file.write_text(gradle_text, encoding="utf-8")
@@ -261,6 +262,12 @@ jobs:
           set -euo pipefail
           python scripts/patch-android-ui.py
 
+      - name: Add native Android Lock App
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-lock-app.py
+
       - name: Enable AndroidX
         shell: bash
         run: |
@@ -317,7 +324,7 @@ jobs:
           test -s "${APK}" || exit 1
           "${AAPT}" dump badging "${APK}" | tee release-badging.txt
           grep -q "package: name='com.munqidh.app'" release-badging.txt
-          grep -q "versionName='2.1'" release-badging.txt
+          grep -q "versionName='2.2'" release-badging.txt
           grep -q "application-label:'Munqidh'" release-badging.txt
           grep -q "application-icon" release-badging.txt
           "${APKSIGNER}" verify --verbose "${APK}"
