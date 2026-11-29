@@ -8,6 +8,7 @@ on:
     paths:
       - 'Munqidh-Android-Live-Supabase.zip'
       - 'assets/munqidh-icon.svg'
+      - 'assets/munqidh-icon-foreground.svg'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -90,12 +91,13 @@ jobs:
 
           project = Path(os.environ["PROJECT"])
           svg = Path("assets/munqidh-icon.svg")
+          foreground_svg = Path("assets/munqidh-icon-foreground.svg")
           res = project / "app/src/main/res"
           android_ns = "http://schemas.android.com/apk/res/android"
           ET.register_namespace("android", android_ns)
 
-          def render(size: int) -> Image.Image:
-              png = cairosvg.svg2png(url=str(svg), output_width=size, output_height=size)
+          def render(source: Path, size: int) -> Image.Image:
+              png = cairosvg.svg2png(url=str(source), output_width=size, output_height=size)
               return Image.open(BytesIO(png)).convert("RGBA")
 
           # Legacy launcher icons for Android 7 and earlier launchers.
@@ -109,7 +111,7 @@ jobs:
           for folder, size in densities.items():
               out = res / folder
               out.mkdir(parents=True, exist_ok=True)
-              image = render(size)
+              image = render(svg, size)
               image.save(out / "ic_launcher.png", format="PNG", optimize=True)
               image.save(out / "ic_launcher_round.png", format="PNG", optimize=True)
 
@@ -123,7 +125,7 @@ jobs:
           }
           for folder, size in foreground_sizes.items():
               out = res / folder
-              render(size).save(out / "ic_launcher_foreground.png", format="PNG", optimize=True)
+              render(foreground_svg, size).save(out / "ic_launcher_foreground.png", format="PNG", optimize=True)
 
           adaptive = res / "mipmap-anydpi-v26"
           adaptive.mkdir(parents=True, exist_ok=True)
@@ -148,7 +150,7 @@ jobs:
           color = root.find("./color[@name='munqidh_launcher_background']")
           if color is None:
               color = ET.SubElement(root, "color", {"name": "munqidh_launcher_background"})
-          color.text = "#06163A"
+          color.text = "#0D7377"
           ET.indent(tree, space="    ")
           tree.write(colors_file, encoding="utf-8", xml_declaration=True)
 
