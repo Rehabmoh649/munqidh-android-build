@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - 'Munqidh-Android-Live-Supabase.zip'
+      - 'assets/munqidh-icon.svg'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -51,7 +52,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Validate and extract Munqidh source archive
+      - name: Validate and extract existing Supabase-connected Android source
         shell: bash
         run: |
           set -euo pipefail
@@ -67,7 +68,106 @@ jobs:
           test -f "${PROJECT_DIR}/app/src/main/AndroidManifest.xml"
           test -f "${PROJECT_DIR}/app/src/main/assets/index.html"
           test -f "${PROJECT_DIR}/app/src/main/assets/supabase-config.js"
-          echo "Project files validated."
+          test -s "assets/munqidh-icon.svg"
+          echo "Existing Android source archive validated."
+
+      - name: Apply Munqidh launcher icon to Android resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv .icon-venv
+          . .icon-venv/bin/activate
+          python -m pip install --disable-pip-version-check "Pillow==12.3.0" "CairoSVG==2.8.2"
+          PROJECT="extracted/munqidh-android"
+          export PROJECT
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from io import BytesIO
+          from pathlib import Path
+          import cairosvg
+          from PIL import Image
+
+          project = Path(os.environ["PROJECT"])
+          svg = Path("assets/munqidh-icon.svg")
+          res = project / "app/src/main/res"
+          android_ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android_ns)
+
+          def render(size: int) -> Image.Image:
+              png = cairosvg.svg2png(url=str(svg), output_width=size, output_height=size)
+              return Image.open(BytesIO(png)).convert("RGBA")
+
+          # Legacy launcher icons for Android 7 and earlier launchers.
+          densities = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, size in densities.items():
+              out = res / folder
+              out.mkdir(parents=True, exist_ok=True)
+              image = render(size)
+              image.save(out / "ic_launcher.png", format="PNG", optimize=True)
+              image.save(out / "ic_launcher_round.png", format="PNG", optimize=True)
+
+          # Adaptive icon foregrounds use the corresponding density assets.
+          foreground_sizes = {
+              "mipmap-mdpi": 108,
+              "mipmap-hdpi": 162,
+              "mipmap-xhdpi": 216,
+              "mipmap-xxhdpi": 324,
+              "mipmap-xxxhdpi": 432,
+          }
+          for folder, size in foreground_sizes.items():
+              out = res / folder
+              render(size).save(out / "ic_launcher_foreground.png", format="PNG", optimize=True)
+
+          adaptive = res / "mipmap-anydpi-v26"
+          adaptive.mkdir(parents=True, exist_ok=True)
+          icon_xml = f'''<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="{android_ns}">
+              <background android:drawable="@color/munqidh_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          '''
+          (adaptive / "ic_launcher.xml").write_text(icon_xml, encoding="utf-8")
+          (adaptive / "ic_launcher_round.xml").write_text(icon_xml, encoding="utf-8")
+
+          values = res / "values"
+          values.mkdir(parents=True, exist_ok=True)
+          colors_file = values / "colors.xml"
+          if colors_file.exists():
+              tree = ET.parse(colors_file)
+              root = tree.getroot()
+          else:
+              root = ET.Element("resources")
+              tree = ET.ElementTree(root)
+          color = root.find("./color[@name='munqidh_launcher_background']")
+          if color is None:
+              color = ET.SubElement(root, "color", {"name": "munqidh_launcher_background"})
+          color.text = "#06163A"
+          ET.indent(tree, space="    ")
+          tree.write(colors_file, encoding="utf-8", xml_declaration=True)
+
+          # Assign both standard and round launcher icons without changing
+          # the application ID, permissions, activity, or app data code.
+          manifest = project / "app/src/main/AndroidManifest.xml"
+          mtree = ET.parse(manifest)
+          mroot = mtree.getroot()
+          application = mroot.find("application")
+          if application is None:
+              raise SystemExit("AndroidManifest.xml has no <application> element")
+          application.set(f"{{{android_ns}}}icon", "@mipmap/ic_launcher")
+          application.set(f"{{{android_ns}}}roundIcon", "@mipmap/ic_launcher_round")
+          ET.indent(mtree, space="    ")
+          mtree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+          print("Installed adaptive and legacy Munqidh launcher icons.")
+          print("Updated manifest icon and roundIcon attributes.")
+          PY
 
       - name: Enable AndroidX
         shell: bash
@@ -78,7 +178,6 @@ jobs:
           if ! grep -qx 'android.useAndroidX=true' "${PROPERTIES}"; then
             printf '\nandroid.useAndroidX=true\n' >> "${PROPERTIES}"
           fi
-          cat "${PROPERTIES}"
 
       - name: Verify Java and Gradle
         shell: bash
@@ -94,27 +193,32 @@ jobs:
           set -euo pipefail
           gradle --no-daemon --stacktrace --warning-mode all :app:assembleDebug
 
-      - name: Verify APK and calculate checksum
+      - name: Verify APK, launcher icon, signature, and checksum
         shell: bash
         run: |
           set -euo pipefail
           APK="extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="${ANDROID_HOME}/build-tools/34.0.0/aapt"
+          APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
           test -s "${APK}" || {
             echo "APK was not generated. Build outputs:"
             find extracted/munqidh-android/app/build/outputs -maxdepth 6 -type f -print || true
             exit 1
           }
-          "${AAPT}" dump badging "${APK}" | sed -n '1,20p'
+          "${AAPT}" dump badging "${APK}" | tee release-badging.txt
+          grep -q "package: name='com.munqidh.app'" release-badging.txt
+          grep -q "application-label:'Munqidh'" release-badging.txt
+          grep -q "application-icon" release-badging.txt
+          "${APKSIGNER}" verify --verbose "${APK}"
           mkdir -p release
-          cp "${APK}" release/Munqidh-debug.apk
-          sha256sum release/Munqidh-debug.apk | tee release/apk-sha256.txt
+          cp "${APK}" release/Munqidh.apk
+          sha256sum release/Munqidh.apk | tee release/apk-sha256.txt
           ls -lh release/
 
-      - name: Upload APK artifact
+      - name: Upload installable Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: Munqidh-debug-APK
+          name: Munqidh-Android-APK
           path: release/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
