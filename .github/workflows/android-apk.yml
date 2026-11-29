@@ -13,6 +13,7 @@ on:
       - 'scripts/patch-android-qr.py'
       - 'scripts/patch-android-roles.py'
       - 'scripts/patch-android-behavior.py'
+      - 'scripts/patch-android-behavior-always-on.py'
       - 'scripts/patch-android-ui.py'
       - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
@@ -53,6 +54,30 @@ jobs:
           test -d "${SDK_ROOT}/build-tools/34.0.0"
           test -x "${SDK_ROOT}/build-tools/34.0.0/aapt"
           "${SDK_ROOT}/build-tools/34.0.0/aapt" version
+
+      - name: Restore persistent Android debug signing identity
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: munqidh-android-debug-keystore-v1
+
+      - name: Create the debug signing identity once when no cached key exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.android"
+          if [ ! -s "${HOME}/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \\
+              -keystore "${HOME}/.android/debug.keystore" \\
+              -storetype JKS \\
+              -storepass android \\
+              -alias androiddebugkey \\
+              -keypass android \\
+              -keyalg RSA -keysize 2048 -validity 10000 \\
+              -dname "CN=Munqidh Android Debug,O=Munqidh,C=YE"
+          fi
+          keytool -list -v -keystore "${HOME}/.android/debug.keystore" \\
+            -storepass android -alias androiddebugkey | grep -E "SHA256:|Valid from:"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -174,8 +199,8 @@ jobs:
           gradle_file = project / "app/build.gradle"
           gradle_text = gradle_file.read_text(encoding="utf-8")
           import re
-          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 11", gradle_text, count=1)
-          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.0"', gradle_text, count=1)
+          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 12", gradle_text, count=1)
+          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.1"', gradle_text, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit("Could not set the Munqidh app version safely")
           gradle_file.write_text(gradle_text, encoding="utf-8")
@@ -246,6 +271,12 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/patch-android-behavior.py
+
+      - name: Make behavioral sign-in protection always-on
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-behavior-always-on.py
 
       - name: Improve home layout and dark-mode readability
         shell: bash
