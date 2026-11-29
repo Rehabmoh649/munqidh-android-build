@@ -12,8 +12,8 @@ gradle = APP / "build.gradle"
 gradle_text = gradle.read_text(encoding="utf-8")
 if "zxing-android-embedded" not in gradle_text:
     gradle_text, count = re.subn(
-        r"(dependencies\\s*\\{)",
-        r"\\1\\n    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'",
+        r"(dependencies\s*\{)",
+        r"\1\n    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'",
         gradle_text,
         count=1,
     )
@@ -47,13 +47,13 @@ if "com.google.zxing.integration.android.IntentIntegrator" not in java:
         raise SystemExit("Could not locate WebView imports in MainActivity")
     java = java.replace(
         marker,
-        marker + "\\n\\nimport com.google.zxing.integration.android.IntentIntegrator;\\n"
+        marker + "\n\nimport com.google.zxing.integration.android.IntentIntegrator;\n"
                 "import com.google.zxing.integration.android.IntentResult;",
         1,
     )
 
 if "dispatchQrScanResult(String contents)" not in java:
-    marker = "    @Override\\n    public void onBackPressed() {"
+    marker = "    @Override\n    public void onBackPressed() {"
     methods = """    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
