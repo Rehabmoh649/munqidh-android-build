@@ -187,41 +187,30 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
+          import re
 
           html = Path("extracted/munqidh-android/app/src/main/assets/index.html")
           source = html.read_text(encoding="utf-8")
-          old = """  function scheduleIdleTimeout(){
-    clearTimeout(idleTimer);
-    if(!AUTH_USER || !supabaseClient) return;
-    var remaining = IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt);
-    idleTimer = setTimeout(async function(){
-      try{ await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}
-      AUTH_USER = null; pendingMfa = null; pendingBehaviorOnCompletion = false;
-      clearSensitiveViewState();
-      show("login"); toast("Signed out after 5 minutes of inactivity.");
-    }, Math.max(0, remaining));
-  }"""
-          new = """  function scheduleIdleTimeout(){
-    clearTimeout(idleTimer);
-    // Keep the successfully verified AAL2 Supabase session in Android's
-    // encrypted Keystore-backed storage. Do not force sign-out just because
-    // the app was idle; MFA is required again after explicit sign-out,
-    // app data removal/reinstall, or expiration/revocation of the session.
-  }"""
-          if source.count(old) != 1:
-              raise SystemExit(
-                  "Expected exactly one 5-minute automatic sign-out block; "
-                  f"found {source.count(old)}. No files were changed."
-              )
-          source = source.replace(old, new, 1)
-          source = source.replace(
-              "  var IDLE_TIMEOUT_MS = 5 * 60 * 1000;",
-              "  // No automatic idle sign-out: keep the encrypted, verified device session.",
-              1
+          pattern = r"  function scheduleIdleTimeout\(\)\{.*?\n  \}"
+          replacement = """  function scheduleIdleTimeout(){
+            clearTimeout(idleTimer);
+            // Preserve the first AAL2-verified session in encrypted Android storage.
+            // Explicit sign-out, reinstall/data removal, or expired/revoked sessions
+            // still require authentication and MFA.
+          }"""
+          updated, count = re.subn(pattern, replacement, source, count=1, flags=re.S)
+          if count != 1:
+              raise SystemExit(f"Expected one idle sign-out function; found {count}")
+          updated, count = re.subn(
+              r"  var IDLE_TIMEOUT_MS = 5 \* 60 \* 1000;",
+              "  // Idle sign-out disabled; keep the encrypted, MFA-verified session.",
+              updated,
+              count=1
           )
-          html.write_text(source, encoding="utf-8")
-          print("Disabled only the 5-minute automatic sign-out.")
-          print("MFA enrollment/challenge and backend AAL2 checks remain unchanged.")
+          if count != 1:
+              raise SystemExit("Expected one five-minute timeout setting")
+          html.write_text(updated, encoding="utf-8")
+          print("Disabled automatic five-minute sign-out; MFA and backend AAL2 checks remain enabled.")
           PY
 
       - name: Enable AndroidX
