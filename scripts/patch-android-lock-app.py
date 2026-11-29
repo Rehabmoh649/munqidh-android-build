@@ -264,8 +264,8 @@ def _account_once(src, old, new, label):
 
 _account_html = _account_once(
     _account_html,
-    '  var pendingMfa = null;\\n',
-    '  var pendingMfa = null;\\n  var pendingMfaAction = null; // sensitive action to resume after successful AAL2 verification\\n',
+    '  var pendingMfa = null;\n',
+    '  var pendingMfa = null;\n  var pendingMfaAction = null; // sensitive action to resume after successful AAL2 verification\n',
     'pending MFA action state'
 )
 
@@ -324,14 +324,14 @@ _new_password_handler = '''  async function applyPasswordUpdateAfterAal2(){
 _account_html = _account_once(_account_html, _old_password_handler, _new_password_handler, 'password update handler')
 _account_html = _account_once(
     _account_html,
-    '  async function ensureAccountMfa(){\\n',
-    '  async function ensureAccountMfa(action){\\n',
+    '  async function ensureAccountMfa(){\n',
+    '  async function ensureAccountMfa(action){\n',
     'ensureAccountMfa signature'
 )
 _account_html = _account_once(
     _account_html,
-    '    if(assurance.data && assurance.data.currentLevel === "aal2") return true;\\n',
-    '    if(assurance.data && assurance.data.currentLevel === "aal2"){ pendingMfaAction = null; return true; }\\n    pendingMfaAction = action || null;\\n',
+    '    if(assurance.data && assurance.data.currentLevel === "aal2") return true;\n',
+    '    if(assurance.data && assurance.data.currentLevel === "aal2"){ pendingMfaAction = null; return true; }\n    pendingMfaAction = action || null;\n',
     'AAL2 fast path'
 )
 _account_html = _account_once(
@@ -358,25 +358,25 @@ _account_html = _account_once(
 )
 _account_html = _account_once(
     _account_html,
-    '    clearTimeout(idleTimer); pendingMfa = null; pendingBehaviorOnCompletion = false;\\n',
-    '    clearTimeout(idleTimer); pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;\\n',
+    '    clearTimeout(idleTimer); pendingMfa = null; pendingBehaviorOnCompletion = false;\n',
+    '    clearTimeout(idleTimer); pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;\n',
     'logout pending action reset'
 )
 _account_html = _account_once(
     _account_html,
-    '    pendingMfa = null; pendingBehaviorOnCompletion = false;\\n    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}\\n',
-    '    pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;\\n    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}\\n',
+    '    pendingMfa = null; pendingBehaviorOnCompletion = false;\n    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}\n',
+    '    pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;\n    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}\n',
     'MFA cancel pending action reset'
 )
 _account_html = _account_once(
     _account_html,
-    '    if(/invalid login credentials/i.test(message)) return "Email or password is incorrect.";\\n',
-    '    if(/aal2 session is required|aal2.*required|assurance level.*aal2/i.test(message)) return "Verify your identity with the six-digit authenticator code before changing your email or password.";\\n    if(/invalid login credentials/i.test(message)) return "Email or password is incorrect.";\\n',
+    '    if(/invalid login credentials/i.test(message)) return "Email or password is incorrect.";\n',
+    '    if(/aal2 session is required|aal2.*required|assurance level.*aal2/i.test(message)) return "Verify your identity with the six-digit authenticator code before changing your email or password.";\n    if(/invalid login credentials/i.test(message)) return "Email or password is incorrect.";\n',
     'AAL2 friendly error'
 )
 
-_account_gradle, _code_count = _re.subn(r'versionCode\\s+\\d+', 'versionCode 14', _account_gradle, count=1)
-_account_gradle, _name_count = _re.subn(r'versionName\\s+"[^"]+"', 'versionName "2.3"', _account_gradle, count=1)
+_account_gradle, _code_count = _re.subn(r'versionCode\s+\d+', 'versionCode 14', _account_gradle, count=1)
+_account_gradle, _name_count = _re.subn(r'versionName\s+"[^"]+"', 'versionName "2.3"', _account_gradle, count=1)
 if _code_count != 1 or _name_count != 1:
     raise SystemExit(f'Could not set v2.3 (versionCode={_code_count}, versionName={_name_count})')
 if 'ensureAccountMfa("updatePassword")' not in _account_html or 'pendingMfaAction = action || null;' not in _account_html:
