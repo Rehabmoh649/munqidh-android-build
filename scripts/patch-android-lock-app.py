@@ -244,3 +244,145 @@ assert 'versionCode 13' in gradle and 'versionName "2.2"' in gradle
 print('Added native Android Lock App with fingerprint and phone PIN/pattern/password authentication.')
 print('Lock state survives restarts; encrypted Supabase/AAL2 session and the separate Log out action are unchanged.')
 print('Updated app version to 2.2 (versionCode 13).')
+
+
+# Require a fresh AAL2 step-up before changing the account password.
+# Keep the reset form populated while the user completes the TOTP challenge.
+from pathlib import Path as _Path
+import re as _re
+
+_account_html_path = P / 'app/src/main/assets/index.html'
+_account_gradle_path = P / 'app/build.gradle'
+_account_html = _account_html_path.read_text(encoding='utf-8')
+_account_gradle = _account_gradle_path.read_text(encoding='utf-8')
+
+def _account_once(src, old, new, label):
+    count = src.count(old)
+    if count != 1:
+        raise SystemExit(f'{label}: expected exactly one match, found {count}')
+    return src.replace(old, new, 1)
+
+_account_html = _account_once(
+    _account_html,
+    '  var pendingMfa = null;\\n',
+    '  var pendingMfa = null;\\n  var pendingMfaAction = null; // sensitive action to resume after successful AAL2 verification\\n',
+    'pending MFA action state'
+)
+
+_old_password_handler = '''  $("applyPasswordBtn").addEventListener("click", async function(){
+    var password = $("inNewPass").value;
+    var confirmation = $("inConfirmPass").value;
+    $("f-newpass").classList.toggle("invalid", password.length < 12);
+    $("f-confirm-pass").classList.toggle("invalid", password !== confirmation || !confirmation);
+    if(password.length < 12 || password !== confirmation || !AUTH_USER){ toast("Enter matching passwords with at least 12 characters.", true); return; }
+    var button = $("applyPasswordBtn"); button.disabled = true;
+    try{
+      var result = await supabaseClient.auth.updateUser({password:password});
+      if(result.error) throw result.error;
+      setPendingPasswordRecovery(false);
+      await supabaseClient.auth.signOut(); AUTH_USER = null;
+      $("inPass").value = ""; $("inNewPass").value = ""; $("inConfirmPass").value = "";
+      setAuthMode(false); show("login"); toast("Password updated. Sign in with your new password.");
+    }catch(error){ toast(authErrorMessage(error), true); }
+    finally{ button.disabled = false; }
+  });
+'''
+_new_password_handler = '''  async function applyPasswordUpdateAfterAal2(){
+    if(!supabaseClient || !AUTH_USER) throw new Error("Please sign in again.");
+    var assurance = await supabaseClient.auth.mfa.getAuthenticatorAssuranceLevel();
+    if(assurance.error) throw assurance.error;
+    if(!assurance.data || assurance.data.currentLevel !== "aal2"){
+      throw new Error("Complete two-factor verification before changing your password.");
+    }
+    var password = $("inNewPass").value;
+    var result = await supabaseClient.auth.updateUser({password:password});
+    if(result.error) throw result.error;
+    setPendingPasswordRecovery(false);
+    pendingMfa = null; pendingMfaAction = null;
+    await supabaseClient.auth.signOut({scope:"local"});
+    AUTH_USER = null;
+    $("inPass").value = ""; $("inNewPass").value = ""; $("inConfirmPass").value = "";
+    setAuthMode(false); show("login");
+    toast("Password updated. Sign in with your new password.");
+  }
+
+  $("applyPasswordBtn").addEventListener("click", async function(){
+    var password = $("inNewPass").value;
+    var confirmation = $("inConfirmPass").value;
+    $("f-newpass").classList.toggle("invalid", password.length < 12);
+    $("f-confirm-pass").classList.toggle("invalid", password !== confirmation || !confirmation);
+    if(password.length < 12 || password !== confirmation || !AUTH_USER){ toast("Enter matching passwords with at least 12 characters.", true); return; }
+    var button = $("applyPasswordBtn"); button.disabled = true;
+    try{
+      var ready = await ensureAccountMfa("updatePassword");
+      if(!ready) return; // MFA screen resumes this operation after TOTP verification.
+      await applyPasswordUpdateAfterAal2();
+    }catch(error){ toast(authErrorMessage(error), true); }
+    finally{ button.disabled = false; }
+  });
+'''
+_account_html = _account_once(_account_html, _old_password_handler, _new_password_handler, 'password update handler')
+_account_html = _account_once(
+    _account_html,
+    '  async function ensureAccountMfa(){\\n',
+    '  async function ensureAccountMfa(action){\\n',
+    'ensureAccountMfa signature'
+)
+_account_html = _account_once(
+    _account_html,
+    '    if(assurance.data && assurance.data.currentLevel === "aal2") return true;\\n',
+    '    if(assurance.data && assurance.data.currentLevel === "aal2"){ pendingMfaAction = null; return true; }\\n    pendingMfaAction = action || null;\\n',
+    'AAL2 fast path'
+)
+_account_html = _account_once(
+    _account_html,
+    '''      pendingMfa = null;
+      $("mfaSecret").textContent = "";
+      $("mfaQrBox").textContent = "";
+      completeAuthenticatedEntry();
+      toast("Two-factor authentication completed. Medical-record access is enabled.");
+''',
+    '''      pendingMfa = null;
+      $("mfaSecret").textContent = "";
+      $("mfaQrBox").textContent = "";
+      var action = pendingMfaAction;
+      pendingMfaAction = null;
+      if(action === "updatePassword"){
+        await applyPasswordUpdateAfterAal2();
+        return;
+      }
+      completeAuthenticatedEntry();
+      toast("Two-factor authentication completed. Medical-record access is enabled.");
+''',
+    'resume sensitive action after TOTP'
+)
+_account_html = _account_once(
+    _account_html,
+    '    clearTimeout(idleTimer); pendingMfa = null; pendingBehaviorOnCompletion = false;\\n',
+    '    clearTimeout(idleTimer); pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;\\n',
+    'logout pending action reset'
+)
+_account_html = _account_once(
+    _account_html,
+    '    pendingMfa = null; pendingBehaviorOnCompletion = false;\\n    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}\\n',
+    '    pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;\\n    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}\\n',
+    'MFA cancel pending action reset'
+)
+_account_html = _account_once(
+    _account_html,
+    '    if(/invalid login credentials/i.test(message)) return "Email or password is incorrect.";\\n',
+    '    if(/aal2 session is required|aal2.*required|assurance level.*aal2/i.test(message)) return "Verify your identity with the six-digit authenticator code before changing your email or password.";\\n    if(/invalid login credentials/i.test(message)) return "Email or password is incorrect.";\\n',
+    'AAL2 friendly error'
+)
+
+_account_gradle, _code_count = _re.subn(r'versionCode\\s+\\d+', 'versionCode 14', _account_gradle, count=1)
+_account_gradle, _name_count = _re.subn(r'versionName\\s+"[^"]+"', 'versionName "2.3"', _account_gradle, count=1)
+if _code_count != 1 or _name_count != 1:
+    raise SystemExit(f'Could not set v2.3 (versionCode={_code_count}, versionName={_name_count})')
+if 'ensureAccountMfa("updatePassword")' not in _account_html or 'pendingMfaAction = action || null;' not in _account_html:
+    raise SystemExit('AAL2 password-update assertions failed')
+_account_html_path.write_text(_account_html, encoding='utf-8')
+_account_gradle_path.write_text(_account_gradle, encoding='utf-8')
+print('Added AAL2 step-up verification before password update.')
+print('TOTP success resumes password update only after confirming currentLevel=aal2.')
+print('Updated app version to 2.3 (versionCode 14).')
