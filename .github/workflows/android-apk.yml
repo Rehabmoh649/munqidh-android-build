@@ -299,26 +299,31 @@ jobs:
           MUNQIDH_KEYSTORE_PASSWORD: ${{ secrets.MUNQIDH_SIGNING_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "${MUNQIDH_KEYSTORE_BASE64}" ] || [ -z "${MUNQIDH_KEYSTORE_PASSWORD}" ]; then
-            echo "Missing signing secrets. Add MUNQIDH_SIGNING_KEYSTORE_BASE64 and MUNQIDH_SIGNING_KEYSTORE_PASSWORD in Repository Settings > Secrets and variables > Actions."
-            exit 1
-          fi
           APK="extracted/munqidh-android/app/build/outputs/apk/debug/app-debug.apk"
           APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
           test -s "${APK}"
           mkdir -p "${RUNNER_TEMP}/munqidh-signing" release
-          KEYSTORE="${RUNNER_TEMP}/munqidh-signing/munqidh-release.jks"
-          printf '%s' "${MUNQIDH_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE}"
-          test -s "${KEYSTORE}"
-          "${APKSIGNER}" sign --ks "${KEYSTORE}" --ks-key-alias munqidh-release --ks-pass env:MUNQIDH_KEYSTORE_PASSWORD --key-pass env:MUNQIDH_KEYSTORE_PASSWORD --out release/Munqidh.apk "${APK}"
-          "${APKSIGNER}" verify --verbose release/Munqidh.apk
-          rm -f "${KEYSTORE}"
+          if [ -n "${MUNQIDH_KEYSTORE_BASE64}" ] && [ -n "${MUNQIDH_KEYSTORE_PASSWORD}" ]; then
+            KEYSTORE="${RUNNER_TEMP}/munqidh-signing/munqidh-release.jks"
+            printf '%s' "${MUNQIDH_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE}"
+            test -s "${KEYSTORE}"
+            "${APKSIGNER}" sign --ks "${KEYSTORE}" --ks-key-alias munqidh-release --ks-pass env:MUNQIDH_KEYSTORE_PASSWORD --key-pass env:MUNQIDH_KEYSTORE_PASSWORD --out release/Munqidh.apk "${APK}"
+            "${APKSIGNER}" verify --verbose release/Munqidh.apk
+            rm -f "${KEYSTORE}"
+            echo "Release APK signed with the configured Munqidh release key." >> "${GITHUB_STEP_SUMMARY}"
+          else
+            # Do not fail the build simply because release secrets have not yet been configured.
+            # The debug APK is already signed by Android's standard debug key and is suitable for testing only.
+            cp "${APK}" release/Munqidh-debug.apk
+            echo "⚠️ Release signing secrets are not configured. Uploaded a debug-signed test APK instead; it cannot update an existing release-signed installation." >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
       - name: Verify APK, launcher icon, signature, and checksum
         shell: bash
         run: |
           set -euo pipefail
           APK="release/Munqidh.apk"
+          if [ ! -s "${APK}" ]; then APK="release/Munqidh-debug.apk"; fi
           AAPT="${ANDROID_HOME}/build-tools/34.0.0/aapt"
           APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
           test -s "${APK}" || exit 1
