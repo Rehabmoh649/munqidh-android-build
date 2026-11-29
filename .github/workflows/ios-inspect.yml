@@ -24,8 +24,12 @@ jobs:
           find inspect -type f | sed 's#^inspect/##' | sort
           echo "=== Full Android wrapper source ==="
           cat inspect/munqidh-android/app/src/main/java/com/munqidh/app/MainActivity.java
-          echo "=== Android bridge usage in web interface ==="
-          grep -n -C 5 -E 'AndroidStorage|window\.Android|Android\.' inspect/munqidh-android/app/src/main/assets/index.html || true
+          echo "=== Exact JS bridge references ==="
+          grep -nE 'AndroidStorage\.[A-Za-z0-9_]+' inspect/munqidh-android/app/src/main/assets/index.html | sort -u || true
+          echo "=== Secure storage adapter section ==="
+          sed -n '3020,3105p' inspect/munqidh-android/app/src/main/assets/index.html
+          echo "=== Android native storage bridge ==="
+          sed -n '135,260p' inspect/munqidh-android/app/src/main/java/com/munqidh/app/MainActivity.java
           echo "=== HTML script tags and navigation/camera hooks ==="
           grep -nE '<script|<link|window\.location|location\.href|getUserMedia|BarcodeDetector|qr|QR|camera|AndroidStorage|localStorage' inspect/munqidh-android/app/src/main/assets/index.html | head -200 || true
           echo "=== HTML metadata and script imports ==="
