@@ -158,8 +158,8 @@ jobs:
           gradle_file = project / "app/build.gradle"
           gradle_text = gradle_file.read_text(encoding="utf-8")
           import re
-          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 4", gradle_text, count=1)
-          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.3"', gradle_text, count=1)
+          gradle_text, code_count = re.subn(r"versionCode\s+\d+", "versionCode 5", gradle_text, count=1)
+          gradle_text, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "1.4"', gradle_text, count=1)
           if code_count != 1 or name_count != 1:
               raise SystemExit("Could not set the Munqidh app version safely")
           gradle_file.write_text(gradle_text, encoding="utf-8")
@@ -179,6 +179,49 @@ jobs:
 
           print("Installed adaptive and legacy Munqidh launcher icons.")
           print("Updated manifest icon and roundIcon attributes.")
+          PY
+
+      - name: Keep the first verified Android session between app launches
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+
+          html = Path("extracted/munqidh-android/app/src/main/assets/index.html")
+          source = html.read_text(encoding="utf-8")
+          old = """  function scheduleIdleTimeout(){
+    clearTimeout(idleTimer);
+    if(!AUTH_USER || !supabaseClient) return;
+    var remaining = IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt);
+    idleTimer = setTimeout(async function(){
+      try{ await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}
+      AUTH_USER = null; pendingMfa = null; pendingBehaviorOnCompletion = false;
+      clearSensitiveViewState();
+      show("login"); toast("Signed out after 5 minutes of inactivity.");
+    }, Math.max(0, remaining));
+  }"""
+          new = """  function scheduleIdleTimeout(){
+    clearTimeout(idleTimer);
+    // Keep the successfully verified AAL2 Supabase session in Android's
+    // encrypted Keystore-backed storage. Do not force sign-out just because
+    // the app was idle; MFA is required again after explicit sign-out,
+    // app data removal/reinstall, or expiration/revocation of the session.
+  }"""
+          if source.count(old) != 1:
+              raise SystemExit(
+                  "Expected exactly one 5-minute automatic sign-out block; "
+                  f"found {source.count(old)}. No files were changed."
+              )
+          source = source.replace(old, new, 1)
+          source = source.replace(
+              "  var IDLE_TIMEOUT_MS = 5 * 60 * 1000;",
+              "  // No automatic idle sign-out: keep the encrypted, verified device session.\\n  var IDLE_TIMEOUT_MS = null;",
+              1
+          )
+          html.write_text(source, encoding="utf-8")
+          print("Disabled only the 5-minute automatic sign-out.")
+          print("MFA enrollment/challenge and backend AAL2 checks remain unchanged.")
           PY
 
       - name: Enable AndroidX
