@@ -6,6 +6,7 @@ on:
     branches:
       - main
     paths:
+      - '.github/workflows/android-apk.yml'
       - 'Munqidh-Android-Live-Supabase.zip'
       - 'assets/munqidh-icon.svg'
       - 'assets/munqidh-icon-foreground.svg'
