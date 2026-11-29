@@ -1,0 +1,65 @@
+name: Inspect Munqidh iOS port
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Munqidh-Android-Live-Supabase.zip'
+      - '.github/workflows/ios-inspect.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect archive and Android wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p inspect
+          unzip -q Munqidh-Android-Live-Supabase.zip -d inspect
+          echo "=== Archive inventory ==="
+          find inspect -type f | sed 's#^inspect/##' | sort
+          echo "=== Android wrapper integration points ==="
+          grep -nE 'WebView|loadUrl|loadData|JavascriptInterface|android_asset|index.html|setJavaScriptEnabled|WebChromeClient|WebViewClient' inspect/munqidh-android/app/src/main/java/com/munqidh/app/MainActivity.java || true
+          echo "=== HTML metadata and script imports ==="
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          p = Path("inspect/munqidh-android/app/src/main/assets/index.html")
+          class Scan(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.title = False
+                  self.in_title = False
+                  self.scripts = []
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "title":
+                      self.in_title = True
+                  if tag == "script" and a.get("src"):
+                      self.scripts.append(a["src"])
+                  if tag == "link" and a.get("href"):
+                      self.links.append(a["href"])
+              def handle_endtag(self, tag):
+                  if tag == "title":
+                      self.in_title = False
+              def handle_data(self, data):
+                  if self.in_title:
+                      self.title = (self.title or "") + data.strip()
+          s = Scan()
+          s.feed(p.read_text(errors="replace"))
+          print("HTML title:", s.title)
+          print("External/local scripts:", s.scripts[:40])
+          print("Stylesheet links:", s.links[:20])
+          source = p.read_text(errors="replace")
+          for token in ["window.Android", "Android.", "JavascriptInterface", "file://", "camera", "getUserMedia", "supabase", "localStorage"]:
+              print(f"{token}: {source.count(token)}")
+          PY
+          echo "=== Android manifest features ==="
+          grep -nE 'uses-permission|uses-feature|application|activity' inspect/munqidh-android/app/src/main/AndroidManifest.xml || true
+          echo "=== Xcode toolchain ==="
+          xcodebuild -version
