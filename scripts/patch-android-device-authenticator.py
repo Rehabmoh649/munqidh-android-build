@@ -795,7 +795,7 @@ new_card = r'''  function updatePhoneLinkCard(){
     button.textContent = hasPhone ? "Change phone number" : "Add phone number";
   }
 '''
-script2, n = re.subn(r"  function updatePhoneLinkCard\(\)\{.*?\n  \}\n\n  function setAuthMode", lambda _m: new_card + "\n  function setAuthMode", script, count=1, flags=re.S)
+script2, n = re.subn(r"  function updatePhoneLinkCard\(\)\{.*?\n  \}\n\n  function validEmail", lambda _m: new_card + "\n  function setAuthMode", script, count=1, flags=re.S)
 if n != 1:
     raise SystemExit(f"Could not replace phone status card; matches={n}")
 script = script2
