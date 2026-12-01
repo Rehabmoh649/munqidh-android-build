@@ -716,6 +716,7 @@ print("Updated version to 2.11 (versionCode 22).")
 # Email ownership is required; a phone number is stored as a login identifier
 # but is not presented as independently verified by the app.
 page = HTML.read_text(encoding="utf-8")
+script = page
 
 def replace_js_function(src, name, next_name, replacement):
     pattern = rf"  async function {re.escape(name)}\([^)]*\)\{{.*?(?=\n  (?:async )?function {re.escape(next_name)}\()"
