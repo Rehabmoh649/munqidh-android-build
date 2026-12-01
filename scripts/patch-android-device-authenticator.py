@@ -365,7 +365,9 @@ assert "nativeSecureSet(deviceAuthenticatorStorageKey()" in page
 assert "nativeSecureGet(key)" in page
 assert "generateDeviceTotpCode" in page
 assert "verifyDeviceAuthenticatorFactor" in page
-assert "await enrollDeviceAuthenticator(true)" in page
+assert 'friendlyName:"Munqidh account"' in page
+assert 'currentMfa.mode === "challenge"' in page
+assert 'currentMfa.mode === "enroll"' in page
 assert 'supabaseClient.auth.signOut({scope:"local"})' in page
 assert "clearDeviceAuthenticator();" in page
 assert 'id="mfaQrWrap"' in page
