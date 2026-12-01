@@ -329,7 +329,7 @@ new_continue = r'''  async function continueAccountMfa(){
       if(currentMfa.mode === "challenge" && hasNativeSecureStorage() && !readDeviceAuthenticator()){
         var stored = false;
         try{ stored = await enrollDeviceAuthenticator(false); }catch(deviceError){ stored = false; }
-        if(stored) toast("Munqidh Authenticator is now securely stored for this account on this phone. It remains after sign-out and is never shared with another account.");
+        if(stored){ deviceAuthenticatorSaved = true; }
         else toast("Your existing Authenticator remains active. Munqidh could not save a device Authenticator, so a code may still be required next time.", true);
       }
 
