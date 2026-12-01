@@ -383,3 +383,321 @@ print("The local TOTP secret is stored only through encrypted Android Keystore s
 print("Sign-out preserves the current account Authenticator; signing in as a different account clears and replaces it.")
 print("Supabase challenge/verify and AAL2 checks remain enforced.")
 print("Updated version to 2.10 (versionCode 21).")
+
+
+# Munqidh v2.11: phone-only login. Keep email in Auth.users for signup/recovery.
+page = HTML.read_text(encoding="utf-8")
+
+def p_once(src, old, new, label):
+    n = src.count(old)
+    if n != 1:
+        raise SystemExit(f"{label}: expected one match, found {n}")
+    return src.replace(old, new, 1)
+
+page = page.replace(
+    '      <button class="btn btn-ghost" id="loginIdentifierBtn" type="button">Use email instead</button>\n',
+    ''
+)
+if 'id="loginIdentifierBtn"' in page:
+    raise SystemExit("Email login toggle remains.")
+
+old_mode = '''  function setAuthMode(signup){
+    signupMode = signup;
+    var useEmail = signup || loginIdentifierMode === "email";
+    $("loginTitle").textContent = signup ? "Create your account" : "Welcome back";
+    $("loginSub").textContent = signup
+      ? "Create your secure Munqidh identity. Verify your email to continue."
+      : (useEmail ? "Sign in with your registered email and password." : "Sign in with your phone number and password.");
+    $("loginBtn").textContent = signup ? "Create account" : "Log in";
+    $("switchAuthBtn").textContent = signup
+      ? "Already have an account? Log in"
+      : "New to Munqidh? Create an account";
+    $("f-email").style.display = useEmail ? "" : "none";
+    $("f-phone").style.display = useEmail ? "none" : "";
+    $("loginIdentifierBtn").style.display = signup ? "none" : "";
+    $("loginIdentifierBtn").textContent = useEmail ? "Use phone number instead" : "Use email instead";
+    $("inPass").setAttribute("autocomplete", signup ? "new-password" : "current-password");
+    $("inPass").placeholder = signup ? "At least 12 characters" : "Your password";
+    ["f-email","f-phone","f-pass"].forEach(function(f){ $(f).classList.remove("invalid"); });
+  }
+'''
+new_mode = '''  function setAuthMode(signup){
+    signupMode = signup;
+    $("loginTitle").textContent = signup ? "Create your account" : "Welcome back";
+    $("loginSub").textContent = signup
+      ? "Create your secure Munqidh identity with your email. A verified phone number is required before using the app."
+      : "Sign in with your verified phone number and password.";
+    $("loginBtn").textContent = signup ? "Create account" : "Log in";
+    $("switchAuthBtn").textContent = signup
+      ? "Already have an account? Log in"
+      : "New to Munqidh? Create an account";
+    $("f-email").style.display = signup ? "" : "none";
+    $("f-phone").style.display = signup ? "none" : "";
+    $("inPass").setAttribute("autocomplete", signup ? "new-password" : "current-password");
+    $("inPass").placeholder = signup ? "At least 12 characters" : "Your password";
+    ["f-email","f-phone","f-pass"].forEach(function(f){ $(f).classList.remove("invalid"); });
+  }
+'''
+if old_mode in page:
+    page=page.replace(old_mode,new_mode,1)
+elif 'Sign in with your verified phone number and password.' not in page:
+    raise SystemExit("Could not replace login mode renderer.")
+
+page=page.replace('''  function setLoginIdentifierMode(mode){
+    loginIdentifierMode = mode === "email" ? "email" : "phone";
+    setAuthMode(false);
+  }
+
+''',"")
+page=page.replace(
+    'return loginIdentifierMode === "phone" ? "Phone number or password is incorrect." : "Email or password is incorrect."; ',
+    'return "Phone number or password is incorrect.";'
+)
+page=page.replace(
+    'return "An account already exists for this email. Please log in.";',
+    'return "An account already exists for this email. Log in with its verified phone number.";'
+)
+page=page.replace(
+    ' : "Link and verify your phone number to use it with your existing password. Until then, use email sign-in."; ',
+    ' : "A verified phone number is required before you can use Munqidh. Add and verify your number now."; '
+)
+page=page.replace(
+    'Your current email login remains available until this phone number is verified. SMS delivery must be enabled by the Munqidh authentication administrator.',
+    'Your email remains saved on your account for recovery and account notices. Phone verification is required to continue. SMS delivery must be enabled by the Munqidh authentication administrator.'
+)
+
+page=page.replace('var usePhone = !signupMode && loginIdentifierMode === "phone";','var usePhone = !signupMode;')
+old_signin='''          var signin = usePhone
+            ? await supabaseClient.auth.signInWithPassword({phone:phone,password:pass})
+            : await supabaseClient.auth.signInWithPassword({email:email,password:pass});'''
+new_signin='''          // Email remains stored on the account, but is never accepted for login.
+          var signin = await supabaseClient.auth.signInWithPassword({phone:phone,password:pass});'''
+if old_signin in page:
+    page=page.replace(old_signin,new_signin,1)
+elif 'signInWithPassword({email:email,password:pass})' in page:
+    raise SystemExit("Email/password sign-in remains.")
+
+old_forgot='''  $("forgotPasswordBtn").addEventListener("click", async function(){
+    if(!authConfigReady || !supabaseClient){ toast("Authentication service is not configured", true); return; }
+    var email = $("inEmail").value.trim().toLowerCase();
+    if(!validEmail(email)){ $("f-email").classList.add("invalid"); toast("Enter your account email first", true); return; }
+    try{
+      var result = await supabaseClient.auth.resetPasswordForEmail(email, {redirectTo:AUTH_REDIRECT});
+      if(result.error) throw result.error;
+      setPendingPasswordRecovery(true);
+      toast("If the account exists, a password reset link has been sent.");
+    }catch(error){ toast(authErrorMessage(error), true); }
+  });'''
+new_forgot='''  $("forgotPasswordBtn").addEventListener("click", async function(){
+    if(!authConfigReady || !supabaseClient){ toast("Authentication service is not configured", true); return; }
+    if(!signupMode && $("f-email").style.display === "none"){
+      $("f-email").style.display = "";
+      $("inEmail").placeholder = "Email used when you created your account";
+      $("inEmail").focus();
+      toast("Enter your saved account email, then press Forgot password again.");
+      return;
+    }
+    var email = $("inEmail").value.trim().toLowerCase();
+    if(!validEmail(email)){ $("f-email").classList.add("invalid"); toast("Enter your account email first", true); return; }
+    try{
+      var result = await supabaseClient.auth.resetPasswordForEmail(email, {redirectTo:AUTH_REDIRECT});
+      if(result.error) throw result.error;
+      setPendingPasswordRecovery(true);
+      toast("If the account exists, a password reset link has been sent.");
+    }catch(error){ toast(authErrorMessage(error), true); }
+    finally{ if(!signupMode) $("f-email").style.display = "none"; }
+  });'''
+if old_forgot in page:
+    page=page.replace(old_forgot,new_forgot,1)
+elif 'setLoginIdentifierMode("email")' in page:
+    raise SystemExit("Recovery can still switch to email login.")
+
+if 'var phoneNumberRequired = false;' not in page:
+    page=p_once(page,'  var AUTH_USER = null;\n','  var AUTH_USER = null;\n  var phoneNumberRequired = false;\n','phone gate state')
+page=p_once(
+    page,
+    '  function show(name){\n    var screens = document.querySelectorAll(".screen");',
+    '  function show(name){\n    if(phoneNumberRequired && name !== "phone-link" && name !== "mfa") name = "phone-link";\n    var screens = document.querySelectorAll(".screen");',
+    'navigation phone gate'
+)
+
+gate='''  function hasVerifiedPhone(user){
+    return !!(user && user.phone && user.phone_confirmed_at);
+  }
+  function requireVerifiedPhone(){
+    if(hasVerifiedPhone(AUTH_USER)){
+      phoneNumberRequired = false;
+      $("cancelPhoneLinkBtn").style.display = "";
+      $("sendPhoneLinkBtn").textContent = "Send verification code";
+      return true;
+    }
+    phoneNumberRequired = true;
+    var screen = $("screen-phone-link");
+    if(screen){
+      var title = screen.querySelector(".screen-title");
+      var subtitle = screen.querySelector(".screen-sub");
+      if(title) title.textContent = "Phone number required";
+      if(subtitle) subtitle.textContent = "Add and verify your phone number to continue. You cannot access Munqidh until this step is complete.";
+    }
+    $("linkPhone").value = AUTH_USER && AUTH_USER.phone ? AUTH_USER.phone : "";
+    $("linkPhoneCode").value = "";
+    $("f-link-phone-code").style.display = "none";
+    $("verifyPhoneLinkBtn").style.display = "none";
+    $("sendPhoneLinkBtn").style.display = "";
+    $("sendPhoneLinkBtn").textContent = "Continue with phone verification";
+    $("cancelPhoneLinkBtn").style.display = "none";
+    show("phone-link");
+    toast("A verified phone number is required before using Munqidh.", true);
+    return false;
+  }
+
+'''
+if 'function requireVerifiedPhone()' not in page:
+    page=p_once(page,'  function updatePhoneLinkCard(){',gate+'  function updatePhoneLinkCard(){','mandatory phone gate helper')
+page=p_once(
+    page,
+    '  function completeAuthenticatedEntry(){\n    var identity = currentBehaviorIdentity();',
+    '  function completeAuthenticatedEntry(){\n    if(!requireVerifiedPhone()) return;\n    var identity = currentBehaviorIdentity();',
+    'authenticated entry phone gate'
+)
+
+old_signup='''        if(signup.data && signup.data.session){
+          AUTH_USER = signup.data.user;
+          pendingBehaviorOnCompletion = true;
+          var readyAfterSignup = await ensureAccountMfa();
+          if(readyAfterSignup){ completeAuthenticatedEntry(); toast("Account created and securely verified"); }
+        }else{
+          toast("Account created. Check your email and verify the address, then log in.");
+          setAuthMode(false);
+        }'''
+new_signup='''        if(signup.data && signup.data.session){
+          AUTH_USER = signup.data.user;
+          pendingBehaviorOnCompletion = true;
+          if(!requireVerifiedPhone()) return;
+          var readyAfterSignup = await ensureAccountMfa();
+          if(readyAfterSignup){ completeAuthenticatedEntry(); toast("Account created and securely verified"); }
+        }else{
+          toast("Account created. Verify your email address. The app will then require you to add and verify a phone number before access.");
+          setAuthMode(false);
+        }'''
+if old_signup in page:
+    page=page.replace(old_signup,new_signup,1)
+elif 'The app will then require you to add and verify a phone number before access.' not in page:
+    raise SystemExit("Could not update signup phone onboarding.")
+
+page=p_once(
+    page,
+    '        AUTH_USER = signin.data.user;\n        pendingBehaviorOnCompletion = true;\n        var readyAfterSignin = await ensureAccountMfa();',
+    '        AUTH_USER = signin.data.user;\n        pendingBehaviorOnCompletion = true;\n        if(!requireVerifiedPhone()) return;\n        var readyAfterSignin = await ensureAccountMfa();',
+    'phone gate after login'
+)
+
+old_callback='''      setPendingPasswordRecovery(false);
+      await supabaseClient.auth.signOut({scope:"local"});
+      AUTH_USER = null;
+      show("login"); toast("Email verified. You can now sign in.");'''
+new_callback='''      setPendingPasswordRecovery(false);
+      pendingBehaviorOnCompletion = true;
+      if(!requireVerifiedPhone()){
+        toast("Email verified. Now add and verify your phone number to activate phone-only sign-in.");
+        return;
+      }
+      phoneNumberRequired = false;
+      await supabaseClient.auth.signOut({scope:"local"});
+      AUTH_USER = null;
+      show("login"); toast("Email verified. You can now sign in with your phone number.");'''
+if old_callback in page:
+    page=page.replace(old_callback,new_callback,1)
+elif 'activate phone-only sign-in' not in page:
+    raise SystemExit("Could not update email-confirmation callback.")
+
+old_verify='''      AUTH_USER = result.data && result.data.user ? result.data.user : (await supabaseClient.auth.getUser()).data.user;
+      pendingPhoneChange = "";
+      $("f-link-phone-code").style.display = "none";'''
+new_verify='''      AUTH_USER = result.data && result.data.user ? result.data.user : (await supabaseClient.auth.getUser()).data.user;
+      if(!hasVerifiedPhone(AUTH_USER)) throw new Error("Supabase has not confirmed this phone number yet. Enter the SMS code sent to the number.");
+      pendingPhoneChange = "";
+      phoneNumberRequired = false;
+      $("cancelPhoneLinkBtn").style.display = "";
+      $("sendPhoneLinkBtn").textContent = "Send verification code";
+      var phoneScreen = $("screen-phone-link");
+      if(phoneScreen){
+        var phoneTitle = phoneScreen.querySelector(".screen-title");
+        var phoneSubtitle = phoneScreen.querySelector(".screen-sub");
+        if(phoneTitle) phoneTitle.textContent = "Link your phone number";
+        if(phoneSubtitle) phoneSubtitle.textContent = "Verify a phone number to use it for future sign-ins with your existing password.";
+      }
+      $("f-link-phone-code").style.display = "none";'''
+if old_verify in page:
+    page=page.replace(old_verify,new_verify,1)
+elif 'Supabase has not confirmed this phone number yet.' not in page:
+    raise SystemExit("Could not enforce confirmed phone after OTP.")
+
+page=page.replace(
+    '''      var ready = await ensureAccountMfa();
+      if(ready){ show("home"); updatePhoneLinkCard(); }
+      toast("Phone number verified and linked to your existing Munqidh account.");''',
+    '''      var ready = await ensureAccountMfa();
+      if(ready){ completeAuthenticatedEntry(); updatePhoneLinkCard(); }
+      toast("Phone number verified and linked to your existing Munqidh account.");''',
+    1
+)
+page=page.replace(
+    '''  $("cancelPhoneLinkBtn").addEventListener("click", function(){ pendingPhoneChange = ""; show("home"); });''',
+    '''  $("cancelPhoneLinkBtn").addEventListener("click", function(){
+    if(phoneNumberRequired){ toast("Add and verify your phone number before continuing.", true); return; }
+    pendingPhoneChange = ""; show("home");
+  });''',
+    1
+)
+page=page.replace(
+    '''  $("loginIdentifierBtn").addEventListener("click", function(){
+    setLoginIdentifierMode(loginIdentifierMode === "phone" ? "email" : "phone");
+  });
+''',
+    ""
+)
+page=page.replace(
+    '''  $("cancelMfaBtn").addEventListener("click", async function(){
+    pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;
+    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}
+    AUTH_USER = null; clearSensitiveViewState(); show("login");
+  });''',
+    '''  $("cancelMfaBtn").addEventListener("click", async function(){
+    pendingMfa = null; pendingMfaAction = null; pendingBehaviorOnCompletion = false;
+    if(phoneNumberRequired){
+      show("phone-link");
+      toast("Complete Authenticator verification to link your phone number.", true);
+      return;
+    }
+    try{ if(supabaseClient) await supabaseClient.auth.signOut({scope:"local"}); }catch(ignore){}
+    phoneNumberRequired = false;
+    AUTH_USER = null; clearSensitiveViewState(); show("login");
+  });''',
+    1
+)
+page=p_once(
+    page,
+    '      if(AUTH_USER){\n        pendingBehaviorOnCompletion = false;\n        lastActivityAt = Date.now();\n        scheduleIdleTimeout();\n        var readyAfterRestore = await ensureAccountMfa();',
+    '      if(AUTH_USER){\n        pendingBehaviorOnCompletion = false;\n        lastActivityAt = Date.now();\n        scheduleIdleTimeout();\n        if(!requireVerifiedPhone()) return;\n        var readyAfterRestore = await ensureAccountMfa();',
+    'restored session phone gate'
+)
+
+if 'setLoginIdentifierMode' in page or 'signInWithPassword({email:' in page:
+    raise SystemExit("Email login path remains.")
+if 'signInWithPassword({phone:phone,password:pass})' not in page:
+    raise SystemExit("Phone login call missing.")
+
+# Version bump after prior v2.10 patch.
+gradle = GRADLE.read_text(encoding="utf-8")
+gradle, code_count = re.subn(r"versionCode\s+\d+", "versionCode 22", gradle, count=1)
+gradle, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.11"', gradle, count=1)
+if code_count != 1 or name_count != 1:
+    raise SystemExit("Could not set Munqidh version 2.11.")
+
+HTML.write_text(page, encoding="utf-8")
+GRADLE.write_text(gradle, encoding="utf-8")
+print("Munqidh v2.11: phone-only sign-in and mandatory verified phone gate applied.")
+print("Email column and existing account email values are unchanged.")
+print("Verified phone required on sign-in, signup, restored sessions and email-confirmation callbacks.")
+print("Updated version to 2.11 (versionCode 22).")
