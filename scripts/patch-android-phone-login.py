@@ -565,8 +565,8 @@ assert 'getPhoneNumberFromIntent(data)' in java
 assert 'startIntentSenderForResult(' in java
 assert 'android.permission.READ_PHONE_NUMBERS' not in java
 
-gradle, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 18', gradle, count=1)
-gradle, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.7"', gradle, count=1)
+gradle, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 19', gradle, count=1)
+gradle, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.8"', gradle, count=1)
 if code_count != 1 or name_count != 1:
     raise SystemExit('Could not set version 2.7 (versionCode 18)')
 
