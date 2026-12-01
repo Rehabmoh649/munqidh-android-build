@@ -287,7 +287,7 @@ new_ensure = r'''  async function ensureAccountMfa(action){
   }'''
 
 pattern = r"  async function ensureAccountMfa\(action\)\{.*?\n  \}\n\n  async function continueAccountMfa\(\)\{"
-updated, count = re.subn(pattern, new_ensure + "\n\n  async function continueAccountMfa(){", page, count=1, flags=re.S)
+updated, count = re.subn(pattern, lambda match: new_ensure + "\n\n  async function continueAccountMfa(){", page, count=1, flags=re.S)
 if count != 1:
     raise SystemExit(f"Could not safely replace ensureAccountMfa(); matches={count}")
 page = updated
@@ -353,7 +353,7 @@ new_continue = r'''  async function continueAccountMfa(){
   }'''
 
 pattern = r"  async function continueAccountMfa\(\)\{.*?\n  \}\n\n  \$\(\"goDoctor\"\)"
-updated, count = re.subn(pattern, new_continue + "\n\n  $(\"goDoctor\")", page, count=1, flags=re.S)
+updated, count = re.subn(pattern, lambda match: new_continue + "\n\n  $(\"goDoctor\")", page, count=1, flags=re.S)
 if count != 1:
     raise SystemExit(f"Could not safely replace continueAccountMfa(); matches={count}")
 page = updated
