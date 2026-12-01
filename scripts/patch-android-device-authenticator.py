@@ -900,6 +900,26 @@ script = script.replace(
     'phone verification',
     'phone setup'
 )
+script = script.replace(
+    'Create your secure Munqidh identity with your email. A phone number is required before using the app.',
+    'Create your account with your email address and confirm it. Then add a phone number to use for future sign-ins.'
+)
+script = script.replace(
+    'Sign in with your phone number and password.',
+    'Sign in with your phone number and password. Your confirmed email is kept for account recovery.'
+)
+script = script.replace(
+    'Phone sign-in requires a verified number. Existing accounts can use email login until a phone number is linked and verified.',
+    'Confirm your email address to activate your account. Sign in with your phone number and password; Authenticator provides additional protection.'
+)
+script = script.replace(
+    'Phone sign-in is not enabled on the Munqidh authentication server yet. The administrator must enable Phone authentication and configure SMS delivery.',
+    'Phone sign-in is not enabled on the Munqidh authentication server. The administrator must enable the Phone provider in Supabase Auth.'
+)
+script = script.replace(
+    'Verify your phone number before signing in.',
+    'This phone number is not available for sign-in. Contact the Munqidh administrator.'
+)
 
 # Keep the email-only recovery control; normal sign-in still submits phone/password.
 # Ensure the signup form remains email-based and the phone field is not shown there.
