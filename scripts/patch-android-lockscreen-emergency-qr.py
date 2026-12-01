@@ -142,7 +142,7 @@ import android.os.Build;
 
 final class EmergencyQrNotification {
     static final int NOTIFICATION_ID = 7412;
-    static final String CHANNEL_ID = "munqidh_emergency_qr_lock_screen";
+    static final String CHANNEL_ID = "munqidh_emergency_qr_lock_screen_v2";
 
     private EmergencyQrNotification() {}
 
@@ -160,7 +160,7 @@ final class EmergencyQrNotification {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
                     "Munqidh Emergency QR",
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_DEFAULT
             );
             channel.setDescription("Tap to display the patient's emergency QR without unlocking the phone.");
             channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
@@ -192,7 +192,7 @@ final class EmergencyQrNotification {
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(false)
                 .setContentIntent(contentIntent)
-                .setPriority(Notification.PRIORITY_LOW)
+                .setPriority(Notification.PRIORITY_DEFAULT)
                 .build();
         notification.flags |= Notification.FLAG_NO_CLEAR;
         manager.notify(NOTIFICATION_ID, notification);
