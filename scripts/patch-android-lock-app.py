@@ -18,6 +18,8 @@ def once(src, old, new, label):
 java = java.replace('import android.app.Activity;\n', '', 1)
 java = once(java, 'import android.content.SharedPreferences;\n', '''import android.content.SharedPreferences;
 import android.app.KeyguardManager;
+import android.print.PrintManager;
+import android.print.PrintAttributes;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -203,6 +205,23 @@ methods = r'''    private int dp(float value) {
 
     private class SecurityBridge {
         @JavascriptInterface public void lockApp() { requestAppLock(); }
+
+        @JavascriptInterface public void printEmergencyQrCard() {
+            runOnUiThread(() -> {
+                PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                if (printManager == null || webView == null) {
+                    Toast.makeText(MainActivity.this, "Printing is unavailable on this device.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                android.print.PrintDocumentAdapter adapter =
+                        webView.createPrintDocumentAdapter("Munqidh Emergency QR Card");
+                PrintAttributes attributes = new PrintAttributes.Builder()
+                        .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                        .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                        .build();
+                printManager.print("Munqidh Emergency QR Card", adapter, attributes);
+            });
+        }
     }
 
 '''
