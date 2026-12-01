@@ -19,6 +19,7 @@ on:
       - 'scripts/patch-android-lock-app.py'
       - 'scripts/patch-android-lockscreen-emergency-qr.py'
       - 'scripts/patch-android-phone-login.py'
+      - 'scripts/patch-android-patient-qr-visibility.py'
       - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
 
@@ -289,6 +290,12 @@ jobs:
           set -euo pipefail
           python scripts/patch-android-phone-login.py
 
+      - name: Hide patient creation when an existing patient QR profile is found
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-patient-qr-visibility.py
+
       - name: Enable AndroidX
         shell: bash
         run: |
@@ -350,7 +357,7 @@ jobs:
           test -s "${APK}" || exit 1
           "${AAPT}" dump badging "${APK}" | tee release-badging.txt
           grep -q "package: name='com.munqidh.app'" release-badging.txt
-          grep -q "versionName='2.8'" release-badging.txt
+          grep -q "versionName='2.9'" release-badging.txt
           grep -q "application-label:'Munqidh'" release-badging.txt
           grep -q "application-icon" release-badging.txt
           "${APKSIGNER}" verify --verbose "${APK}"
