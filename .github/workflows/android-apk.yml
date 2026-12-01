@@ -17,6 +17,7 @@ on:
       - 'scripts/patch-android-behavior-always-on.py'
       - 'scripts/patch-android-ui.py'
       - 'scripts/patch-android-lock-app.py'
+      - 'scripts/patch-android-lockscreen-emergency-qr.py'
       - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
 
@@ -275,6 +276,12 @@ jobs:
           set -euo pipefail
           python scripts/patch-android-lock-app.py
 
+      - name: Add persistent Emergency QR shortcut on Android lock screen
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-lockscreen-emergency-qr.py
+
       - name: Enable AndroidX
         shell: bash
         run: |
@@ -336,7 +343,7 @@ jobs:
           test -s "${APK}" || exit 1
           "${AAPT}" dump badging "${APK}" | tee release-badging.txt
           grep -q "package: name='com.munqidh.app'" release-badging.txt
-          grep -q "versionName='2.5'" release-badging.txt
+          grep -q "versionName='2.6'" release-badging.txt
           grep -q "application-label:'Munqidh'" release-badging.txt
           grep -q "application-icon" release-badging.txt
           "${APKSIGNER}" verify --verbose "${APK}"
