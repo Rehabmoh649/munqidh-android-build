@@ -710,3 +710,229 @@ print("Munqidh v2.11: phone-only sign-in and mandatory verified phone gate appli
 print("Email column and existing account email values are unchanged.")
 print("Verified phone required on sign-in, signup, restored sessions and email-confirmation callbacks.")
 print("Updated version to 2.11 (versionCode 22).")
+
+
+# Munqidh v2.12: email confirmation + no-SMS phone linking.
+# Email ownership is required; a phone number is stored as a login identifier
+# but is not presented as independently verified by the app.
+page = HTML.read_text(encoding="utf-8")
+
+def replace_js_function(src, name, next_name, replacement):
+    pattern = rf"  async function {re.escape(name)}\([^)]*\)\{{.*?(?=\n  (?:async )?function {re.escape(next_name)}\()"
+    updated, count = re.subn(pattern, lambda _m: replacement.rstrip() + "\n\n", src, count=1, flags=re.S)
+    if count != 1:
+        raise SystemExit(f"Could not safely replace JavaScript function {name}; matches={count}")
+    return updated
+
+email_phone_gate = r'''  function hasConfirmedAccountEmail(user){
+    return !!(user && user.email && user.email_confirmed_at);
+  }
+  function hasAccountPhone(user){
+    return !!(user && user.phone);
+  }
+  function requireAccountSetup(){
+    if(!AUTH_USER) return false;
+    if(!hasConfirmedAccountEmail(AUTH_USER)){
+      phoneNumberRequired = true;
+      var emailScreen = $("screen-phone-link");
+      if(emailScreen){
+        var emailTitle = emailScreen.querySelector(".screen-title");
+        var emailSubtitle = emailScreen.querySelector(".screen-sub");
+        if(emailTitle) emailTitle.textContent = "Confirm your email address";
+        if(emailSubtitle) emailSubtitle.textContent = "Confirm the email address registered to this account before adding a phone number or opening Munqidh.";
+      }
+      $("linkPhone").value = "";
+      $("f-link-phone-code").style.display = "none";
+      $("verifyPhoneLinkBtn").style.display = "none";
+      $("sendPhoneLinkBtn").style.display = "none";
+      $("cancelPhoneLinkBtn").style.display = "none";
+      show("phone-link");
+      toast("Confirm your account email before continuing.", true);
+      return false;
+    }
+    if(hasAccountPhone(AUTH_USER)){
+      phoneNumberRequired = false;
+      $("cancelPhoneLinkBtn").style.display = "";
+      $("sendPhoneLinkBtn").textContent = "Save phone number";
+      return true;
+    }
+    phoneNumberRequired = true;
+    var screen = $("screen-phone-link");
+    if(screen){
+      var title = screen.querySelector(".screen-title");
+      var subtitle = screen.querySelector(".screen-sub");
+      if(title) title.textContent = "Add your phone number";
+      if(subtitle) subtitle.textContent = "Your email has been confirmed. Add a phone number to use as your sign-in identifier. The number itself is not independently verified.";
+    }
+    $("linkPhone").value = AUTH_USER.phone || "";
+    $("linkPhoneCode").value = "";
+    $("f-link-phone-code").style.display = "none";
+    $("verifyPhoneLinkBtn").style.display = "none";
+    $("sendPhoneLinkBtn").style.display = "";
+    $("sendPhoneLinkBtn").textContent = "Save phone number";
+    $("cancelPhoneLinkBtn").style.display = "none";
+    show("phone-link");
+    toast("Add a phone number to activate phone-and-password sign-in.", true);
+    return false;
+  }
+
+'''
+gate_pattern = r"  function hasVerifiedPhone\(user\)\{.*?\n  \}\n\n  function updatePhoneLinkCard"
+script2, n = re.subn(gate_pattern, lambda _m: email_phone_gate + "  function updatePhoneLinkCard", script, count=1, flags=re.S)
+if n != 1:
+    raise SystemExit(f"Could not replace legacy verified-phone gate; matches={n}")
+script = script2
+
+new_card = r'''  function updatePhoneLinkCard(){
+    var status = $("phoneLinkStatus"), description = $("phoneLinkDescription"), button = $("managePhoneBtn");
+    if(!status || !description || !button) return;
+    var user = AUTH_USER || {};
+    var hasPhone = !!user.phone;
+    status.textContent = hasPhone ? "Phone number added" : "Phone number not added";
+    description.textContent = hasPhone
+      ? ("Sign-in number: " + user.phone + ". This number is an account identifier and is not independently verified.")
+      : "Add a phone number to sign in with your phone and password. Your confirmed email remains the account recovery address.";
+    button.textContent = hasPhone ? "Change phone number" : "Add phone number";
+  }
+'''
+script2, n = re.subn(r"  function updatePhoneLinkCard\(\)\{.*?\n  \}\n\n  function setAuthMode", lambda _m: new_card + "\n  function setAuthMode", script, count=1, flags=re.S)
+if n != 1:
+    raise SystemExit(f"Could not replace phone status card; matches={n}")
+script = script2
+
+# Every route into the authenticated app now requires a confirmed email and a
+# phone value; it intentionally does not inspect phone_confirmed_at.
+script, n = re.subn(r"requireVerifiedPhone\(\)", "requireAccountSetup()", script)
+if n < 3:
+    raise SystemExit(f"Expected to replace the legacy account gate at least 3 times; found {n}")
+
+new_begin = r'''  async function beginPhoneLinkOtpAfterAal2(){
+    if(!AUTH_USER || !supabaseClient) throw new Error("Please sign in again.");
+    if(!hasConfirmedAccountEmail(AUTH_USER)) throw new Error("Confirm your email address before saving a phone number.");
+    if(!pendingPhoneChange) throw new Error("Enter the phone number first.");
+    var result = await supabaseClient.auth.updateUser({phone:pendingPhoneChange});
+    if(result.error) throw result.error;
+    var refreshed = await supabaseClient.auth.getUser();
+    if(refreshed.error) throw refreshed.error;
+    AUTH_USER = refreshed.data && refreshed.data.user ? refreshed.data.user : result.data.user;
+    if(!AUTH_USER || AUTH_USER.phone !== pendingPhoneChange){
+      throw new Error("The phone number was not saved. Make sure Supabase Phone authentication is enabled and phone confirmation is disabled.");
+    }
+    pendingPhoneChange = "";
+    phoneNumberRequired = false;
+    $("f-link-phone-code").style.display = "none";
+    $("verifyPhoneLinkBtn").style.display = "none";
+    $("sendPhoneLinkBtn").style.display = "";
+    $("sendPhoneLinkBtn").textContent = "Save phone number";
+    $("cancelPhoneLinkBtn").style.display = "";
+    var phoneScreen = $("screen-phone-link");
+    if(phoneScreen){
+      var title = phoneScreen.querySelector(".screen-title");
+      var subtitle = phoneScreen.querySelector(".screen-sub");
+      if(title) title.textContent = "Phone number added";
+      if(subtitle) subtitle.textContent = "Your email is confirmed. Your phone number is saved as a sign-in identifier, not as independently verified identity information.";
+    }
+    updatePhoneLinkCard();
+    completeAuthenticatedEntry();
+    toast("Phone number added. Use it with your password on future sign-ins. The email address remains your confirmed recovery address.");
+  }'''
+script = replace_js_function(script, "beginPhoneLinkOtpAfterAal2", "sendPhoneLinkOtp", new_begin)
+
+new_send = r'''  async function sendPhoneLinkOtp(){
+    if(!AUTH_USER || !supabaseClient){ toast("Sign in before adding a phone number.", true); show("login"); return; }
+    if(!hasConfirmedAccountEmail(AUTH_USER)){ toast("Confirm your account email before adding a phone number.", true); return; }
+    var phone = normalizeMunqidhPhone($("linkPhone").value);
+    $("f-link-phone").classList.toggle("invalid", !phone);
+    if(!phone){ toast("Enter a valid number. Numbers without a country code are treated as Yemen (+967).", true); return; }
+    pendingPhoneChange = phone;
+    var button = $("sendPhoneLinkBtn"); button.disabled = true;
+    try{
+      var ready = await ensureAccountMfa("linkPhone");
+      if(ready) await beginPhoneLinkOtpAfterAal2();
+    }catch(error){ toast(authErrorMessage(error), true); }
+    finally{ button.disabled = false; }
+  }'''
+script = replace_js_function(script, "sendPhoneLinkOtp", "verifyPhoneLink", new_send)
+
+new_verify = r'''  async function verifyPhoneLink(){
+    toast("Phone numbers are added without SMS verification. Confirmed email and Authenticator are used for account protection.", true);
+  }'''
+script = replace_js_function(script, "verifyPhoneLink", "handleAuth", new_verify)
+
+# The phone-link screen no longer displays any SMS instructions or OTP input.
+script = script.replace(
+    'Your email remains saved on your account for recovery and account notices. Phone verification is required to continue. SMS delivery must be enabled by the Munqidh authentication administrator.',
+    'Your email address must be confirmed. Your phone number is saved as a sign-in identifier and is not independently verified.'
+)
+script = script.replace(
+    'Your email remains saved on your account for recovery and account notices. Phone verification is required to continue.',
+    'Your email address must be confirmed. Your phone number is saved as a sign-in identifier and is not independently verified.'
+)
+script = script.replace(
+    'Add and verify your phone number to activate phone-only sign-in.',
+    'Add your phone number to activate phone-only sign-in. No SMS is sent.'
+)
+script = script.replace(
+    'Email verified. Now add and verify your phone number to activate phone-only sign-in.',
+    'Email verified. Now add a phone number to activate phone-only sign-in.'
+)
+script = script.replace(
+    'The app will then require you to add and verify a phone number before access.',
+    'The app will then ask you to add a phone number before access. No SMS is sent.'
+)
+script = script.replace(
+    'A verified phone number is required before using Munqidh.',
+    'A phone number is required for phone-and-password sign-in.'
+)
+script = script.replace(
+    'Continue with phone verification',
+    'Save phone number'
+)
+script = script.replace(
+    'Phone number verified',
+    'Phone number added'
+)
+script = script.replace(
+    'verified phone number',
+    'phone number'
+)
+script = script.replace(
+    'phone verification',
+    'phone setup'
+)
+
+# Keep the email-only recovery control; normal sign-in still submits phone/password.
+# Ensure the signup form remains email-based and the phone field is not shown there.
+if 'signInWithPassword({phone:phone,password:pass})' not in script:
+    raise SystemExit("Phone/password sign-in call is missing.")
+if 'signInWithPassword({email:email,password:pass})' in script:
+    raise SystemExit("Email/password login path unexpectedly remains.")
+if 'signUp({email:email,password:pass' not in script and 'signUp({email:email,password:pass,' not in script:
+    # The source may use an options object after the password; check a safe marker.
+    if 'auth.signUp({' not in script or 'email:email' not in script:
+        raise SystemExit("Email-based account registration is missing.")
+if 'email_confirmed_at' not in script:
+    raise SystemExit("Confirmed-email gate was not installed.")
+if 'phone_confirmed_at' in script:
+    raise SystemExit("App still references phone_confirmed_at; phone must not be represented as independently verified.")
+if 'verifyOtp({phone:pendingPhoneChange' in script:
+    raise SystemExit("SMS phone-change verification call remains.")
+if 'updateUser({phone:pendingPhoneChange})' not in script:
+    raise SystemExit("Phone number update call is missing.")
+
+# Bump app version for the no-SMS phone-linking and confirmed-email requirement.
+gradle = GRADLE.read_text(encoding="utf-8")
+gradle, code_count = re.subn(r"versionCode\s+\d+", "versionCode 23", gradle, count=1)
+gradle, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.12"', gradle, count=1)
+if code_count != 1 or name_count != 1:
+    raise SystemExit("Could not set Munqidh versionCode 23 / versionName 2.12.")
+
+HTML.write_text(script, encoding="utf-8")
+GRADLE.write_text(gradle, encoding="utf-8")
+
+print("Munqidh v2.12: email confirmation is required for account setup.")
+print("Phone login remains phone + password; email login is not available.")
+print("Phone numbers are added without SMS and are not represented as independently verified.")
+print("Email remains stored in Supabase Auth and is used for recovery.")
+print("TOTP Authenticator and AAL2 checks remain required.")
+print("Updated version to 2.12 (versionCode 23).")
