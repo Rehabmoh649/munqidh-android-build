@@ -69,7 +69,7 @@ page = once(
 )
 page = page.replace(
     '<p class="screen-sub">Show this pass to responders and clinicians.</p>',
-    '<p class="screen-sub">The temporary QR is for one-time use. For an unconscious patient, use the printed Emergency QR card below; no one needs to unlock the patient\\'s phone.</p>',
+    '<p class="screen-sub">The temporary QR is for one-time use. For an unconscious patient, use the printed Emergency QR card below; no one needs to unlock the patient&#39;s phone.</p>',
     1
 )
 
@@ -309,7 +309,7 @@ page = page.replace(
     "Emergency QR cards can be reused until revoked; each scan is logged. Temporary patient QR tokens expire after five minutes and can be used once. Emergency summaries are read-only and close after five minutes.",
 )
 page = page.replace(
-    "Only approved clinician accounts can redeem a patient's temporary QR access token.",
+    "Only approved doctors and paramedics with two-factor verification can scan Emergency QR cards or temporary patient QR tokens.",
     "Only approved doctors and paramedics with two-factor verification can scan Emergency QR cards or temporary patient QR tokens.",
 )
 page = page.replace(
