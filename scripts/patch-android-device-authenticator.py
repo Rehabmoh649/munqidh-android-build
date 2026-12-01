@@ -264,18 +264,9 @@ new_ensure = r'''  async function ensureAccountMfa(action){
     }
     if(savedDeviceFactor) clearDeviceAuthenticator();
 
-    if(hasNativeSecureStorage()){
-      var deviceReady = await enrollDeviceAuthenticator(true);
-      if(deviceReady){
-        pendingMfa = null;
-        pendingMfaAction = null;
-        return true;
-      }
-      if(pendingMfa) return false;
-    }
-
-    // Browser preview or a phone without secure storage keeps the standard
-    // external Authenticator setup flow.
+    // Keep the standard first-time enrollment so the user can retain a backup
+    // in a separate Authenticator app. After verification, the same TOTP seed
+    // is also stored encrypted on this phone for automatic future sign-ins.
     var enrollment = await supabaseClient.auth.mfa.enroll({factorType:"totp", friendlyName:"Munqidh account"});
     if(enrollment.error) throw enrollment.error;
     showAccountMfaPrompt(
@@ -316,9 +307,13 @@ new_continue = r'''  async function continueAccountMfa(){
 
       // Manual first-time enrollment stores its seed securely after the user
       // proves that the TOTP is working. The seed is never written to localStorage.
+      var deviceAuthenticatorSaved = false;
       if((currentMfa.mode === "enroll" || currentMfa.mode === "device") && currentMfa.secret){
-        if(hasNativeSecureStorage() && !saveDeviceAuthenticator(currentMfa.factorId, currentMfa.secret)){
-          toast("Authenticator verification succeeded, but this phone could not save it securely. You may need the code again next time.", true);
+        if(hasNativeSecureStorage()){
+          deviceAuthenticatorSaved = saveDeviceAuthenticator(currentMfa.factorId, currentMfa.secret);
+          if(!deviceAuthenticatorSaved){
+            toast("Authenticator verification succeeded, but this phone could not save it securely. You may need the code again next time.", true);
+          }
         }
       }
 
@@ -334,7 +329,7 @@ new_continue = r'''  async function continueAccountMfa(){
       if(currentMfa.mode === "challenge" && hasNativeSecureStorage() && !readDeviceAuthenticator()){
         var stored = false;
         try{ stored = await enrollDeviceAuthenticator(false); }catch(deviceError){ stored = false; }
-        if(stored) toast("Munqidh Authenticator is now securely stored on this phone. It remains after sign-out and is replaced when another account signs in.");
+        if(stored) toast("Munqidh Authenticator is now securely stored for this account on this phone. It remains after sign-out and is never shared with another account.");
         else toast("Your existing Authenticator remains active. Munqidh could not save a device Authenticator, so a code may still be required next time.", true);
       }
 
@@ -347,7 +342,11 @@ new_continue = r'''  async function continueAccountMfa(){
         return;
       }
       completeAuthenticatedEntry();
-      toast("Two-factor authentication completed. Medical-record access is enabled.");
+      if(deviceAuthenticatorSaved){
+        toast("Authenticator saved securely on this phone. Future sign-ins to this account will verify automatically.");
+      }else{
+        toast("Two-factor authentication completed. Medical-record access is enabled.");
+      }
     }catch(error){ toast(authErrorMessage(error), true); }
     finally{ button.disabled = false; }
   }'''
