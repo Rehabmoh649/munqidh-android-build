@@ -13,22 +13,28 @@ if not HTML.is_file() or not GRADLE.is_file():
 
 page = HTML.read_text(encoding="utf-8")
 
-helpers = r'''  // A single device-bound TOTP credential is retained across sign-out.
-  // It is encrypted through the Android Keystore bridge, never browser localStorage.
-  var DEVICE_AUTHENTICATOR_KEY = "munqidh-device-authenticator-v1";
+helpers = r'''  // A separate device-bound TOTP credential is retained for each account.
+  // A different account can never read or use another account's Authenticator.
+  // Each record is encrypted through Android Keystore, never browser localStorage.
+  var DEVICE_AUTHENTICATOR_PREFIX = "munqidh-device-authenticator-v1-";
+
+  function deviceAuthenticatorStorageKey(){
+    if(!AUTH_USER || !AUTH_USER.id) return "";
+    return DEVICE_AUTHENTICATOR_PREFIX + String(AUTH_USER.id).replace(/[^A-Za-z0-9_-]/g,"");
+  }
 
   function readDeviceAuthenticator(){
     if(!AUTH_USER || !AUTH_USER.id || !hasNativeSecureStorage()) return null;
-    var raw = nativeSecureGet(DEVICE_AUTHENTICATOR_KEY);
+    var key = deviceAuthenticatorStorageKey();
+    var raw = nativeSecureGet(key);
     if(!raw) return null;
     try{
       var saved = JSON.parse(raw);
       if(saved && saved.version === 1 && saved.userId === AUTH_USER.id &&
          saved.factorId && saved.secret) return saved;
-      // A different account was signed in, or the stored record is invalid.
-      nativeSecureDel(DEVICE_AUTHENTICATOR_KEY);
+      nativeSecureDel(key);
     }catch(error){
-      nativeSecureDel(DEVICE_AUTHENTICATOR_KEY);
+      nativeSecureDel(key);
     }
     return null;
   }
@@ -44,13 +50,14 @@ helpers = r'''  // A single device-bound TOTP credential is retained across sign
       savedAt:Date.now()
     };
     try{
-      return nativeSecureSet(DEVICE_AUTHENTICATOR_KEY, JSON.stringify(saved));
+      return nativeSecureSet(deviceAuthenticatorStorageKey(), JSON.stringify(saved));
     }catch(error){ return false; }
   }
 
   function clearDeviceAuthenticator(){
     if(!hasNativeSecureStorage()) return false;
-    return nativeSecureDel(DEVICE_AUTHENTICATOR_KEY);
+    var key = deviceAuthenticatorStorageKey();
+    return key ? nativeSecureDel(key) : false;
   }
 
   function decodeTotpBase32(secret){
@@ -355,8 +362,8 @@ page = updated
 # only when the next authenticated account has a different Supabase user ID.
 assert "function readDeviceAuthenticator()" in page
 assert "saved.userId === AUTH_USER.id" in page
-assert "nativeSecureSet(DEVICE_AUTHENTICATOR_KEY" in page
-assert "nativeSecureGet(DEVICE_AUTHENTICATOR_KEY)" in page
+assert "nativeSecureSet(deviceAuthenticatorStorageKey()" in page
+assert "nativeSecureGet(key)" in page
 assert "generateDeviceTotpCode" in page
 assert "verifyDeviceAuthenticatorFactor" in page
 assert "await enrollDeviceAuthenticator(true)" in page
@@ -379,6 +386,6 @@ print("Munqidh v2.10 device-bound Authenticator patch applied.")
 print("A new Android installation enrolls an internal TOTP factor and verifies it with Supabase.")
 print("Existing accounts use their current Authenticator once, then enroll a device-bound factor.")
 print("The local TOTP secret is stored only through encrypted Android Keystore storage.")
-print("Sign-out preserves the local Authenticator; a different account sign-in clears it.")
+print("Sign-out preserves each account-specific local Authenticator; accounts never share credentials.")
 print("Supabase challenge/verify and AAL2 checks remain enforced.")
 print("Updated version to 2.10 (versionCode 21).")
