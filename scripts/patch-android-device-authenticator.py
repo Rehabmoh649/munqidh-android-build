@@ -40,7 +40,7 @@ helpers = r'''  // One encrypted Authenticator slot belongs to the currently sig
       version:1,
       userId:AUTH_USER.id,
       factorId:factorId,
-      secret:String(secret).replace(/\\s+/g,"").toUpperCase(),
+      secret:String(secret).replace(/\s+/g,"").toUpperCase(),
       savedAt:Date.now()
     };
     try{
@@ -55,7 +55,7 @@ helpers = r'''  // One encrypted Authenticator slot belongs to the currently sig
 
   function decodeTotpBase32(secret){
     var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    var clean = String(secret || "").replace(/=+$/,"").replace(/\\s+/g,"").toUpperCase();
+    var clean = String(secret || "").replace(/=+$/,"").replace(/\s+/g,"").toUpperCase();
     var output = [], buffer = 0, bits = 0;
     for(var i=0;i<clean.length;i++){
       var value = alphabet.indexOf(clean.charAt(i));
