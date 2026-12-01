@@ -23,7 +23,7 @@ elif new_button not in page:
     raise SystemExit("Could not find the I'm a patient home button.")
 
 old_function = re.search(
-    r"  async function updateResumeButton\\(\\)\\{.*?\\n  \\}",
+    r"  async function updateResumeButton\(\)\{.*?\n  \}",
     page,
     flags=re.S,
 )
@@ -63,16 +63,16 @@ clear_anchor = '    if($("resumeName")) $("resumeName").textContent = "";'
 if clear_anchor in page and 'if($("goCreate")) $("goCreate").style.display = "none";' not in page:
     page = page.replace(
         clear_anchor,
-        clear_anchor + '\\n    if($("goCreate")) $("goCreate").style.display = "none";',
+        clear_anchor + '\n    if($("goCreate")) $("goCreate").style.display = "none";',
         1,
     )
 
 # As soon as a profile is successfully created, remove the create option.
-create_anchor = '      $("resumeBtn").classList.add("visible");\\n      $("resumeName").textContent = rec.fullName + " · " + rec.munqidhId;'
+create_anchor = '      $("resumeBtn").classList.add("visible");\n      $("resumeName").textContent = rec.fullName + " · " + rec.munqidhId;'
 if create_anchor in page:
     page = page.replace(
         create_anchor,
-        create_anchor + '\\n      if($("goCreate")) $("goCreate").style.display = "none";',
+        create_anchor + '\n      if($("goCreate")) $("goCreate").style.display = "none";',
         1,
     )
 elif 'if($("goCreate")) $("goCreate").style.display = "none";' not in page:
@@ -88,8 +88,8 @@ assert 'id="editBtn"' in page
 
 # Bump the Android package version so this build installs as an update.
 gradle = GRADLE.read_text(encoding="utf-8")
-gradle, code_count = re.subn(r"versionCode\\s+\\d+", "versionCode 20", gradle, count=1)
-gradle, name_count = re.subn(r'versionName\\s+"[^"]+"', 'versionName "2.9"', gradle, count=1)
+gradle, code_count = re.subn(r"versionCode\s+\d+", "versionCode 20", gradle, count=1)
+gradle, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "2.9"', gradle, count=1)
 if code_count != 1 or name_count != 1:
     raise SystemExit("Could not set Munqidh versionCode 20 / versionName 2.9.")
 
