@@ -464,7 +464,7 @@ page = once(
 page = once(
     page,
     '      if(result.error) throw result.error;\n      renderEmergencyQrCard(rec);',
-    '      if(result.error) throw result.error;\n      if(window.AndroidSecurity && typeof window.AndroidSecurity.activateEmergencyQr === "function") window.AndroidSecurity.activateEmergencyQr(token);\n      renderEmergencyQrCard(rec);',
+    '      if(result.error) throw result.error;\n      renderEmergencyQrCard(rec);',
     "activate lock-screen shortcut after server creation"
 )
 page = once(
