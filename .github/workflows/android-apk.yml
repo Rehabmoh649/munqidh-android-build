@@ -12,6 +12,7 @@ on:
       - 'assets/munqidh-icon-foreground.svg'
       - 'scripts/patch-android-qr.py'
       - 'scripts/patch-android-roles.py'
+      - 'scripts/patch-android-emergency-qr.py'
       - 'scripts/patch-android-behavior.py'
       - 'scripts/patch-android-behavior-always-on.py'
       - 'scripts/patch-android-ui.py'
@@ -244,6 +245,12 @@ jobs:
           set -euo pipefail
           python scripts/patch-android-roles.py
 
+      - name: Add patient Emergency QR cards and read-only responder access
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-emergency-qr.py
+
       - name: Fix behavioral sample handoff across MFA
         shell: bash
         run: |
@@ -329,7 +336,7 @@ jobs:
           test -s "${APK}" || exit 1
           "${AAPT}" dump badging "${APK}" | tee release-badging.txt
           grep -q "package: name='com.munqidh.app'" release-badging.txt
-          grep -q "versionName='2.3'" release-badging.txt
+          grep -q "versionName='2.4'" release-badging.txt
           grep -q "application-label:'Munqidh'" release-badging.txt
           grep -q "application-icon" release-badging.txt
           "${APKSIGNER}" verify --verbose "${APK}"
