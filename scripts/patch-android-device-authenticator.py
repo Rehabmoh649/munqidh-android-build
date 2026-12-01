@@ -477,6 +477,15 @@ if old_signin in page:
 elif 'signInWithPassword({email:email,password:pass})' in page:
     raise SystemExit("Email/password sign-in remains.")
 
+# Strip the old password-recovery toggle that temporarily exposed email login.
+legacy_recovery_toggle = '''    if(!signupMode && loginIdentifierMode === "phone"){
+      setLoginIdentifierMode("email");
+      toast("Password recovery currently uses your registered email. Enter it to receive a reset link.");
+      return;
+    }
+'''
+page = page.replace(legacy_recovery_toggle, "")
+
 old_forgot='''  $("forgotPasswordBtn").addEventListener("click", async function(){
     if(!authConfigReady || !supabaseClient){ toast("Authentication service is not configured", true); return; }
     var email = $("inEmail").value.trim().toLowerCase();
