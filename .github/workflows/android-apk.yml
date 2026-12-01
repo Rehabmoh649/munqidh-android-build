@@ -364,7 +364,7 @@ jobs:
           test -s "${APK}" || exit 1
           "${AAPT}" dump badging "${APK}" | tee release-badging.txt
           grep -q "package: name='com.munqidh.app'" release-badging.txt
-          grep -q "versionName='2.10'" release-badging.txt
+          grep -q "versionName='2.11'" release-badging.txt
           grep -q "application-label:'Munqidh'" release-badging.txt
           grep -q "application-icon" release-badging.txt
           "${APKSIGNER}" verify --verbose "${APK}"
