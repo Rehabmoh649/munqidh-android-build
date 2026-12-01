@@ -18,6 +18,7 @@ on:
       - 'scripts/patch-android-ui.py'
       - 'scripts/patch-android-lock-app.py'
       - 'scripts/patch-android-lockscreen-emergency-qr.py'
+      - 'scripts/patch-android-phone-login.py'
       - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
 
@@ -282,6 +283,12 @@ jobs:
           set -euo pipefail
           python scripts/patch-android-lockscreen-emergency-qr.py
 
+      - name: Add phone-number and password sign-in with native number selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-phone-login.py
+
       - name: Enable AndroidX
         shell: bash
         run: |
@@ -343,7 +350,7 @@ jobs:
           test -s "${APK}" || exit 1
           "${AAPT}" dump badging "${APK}" | tee release-badging.txt
           grep -q "package: name='com.munqidh.app'" release-badging.txt
-          grep -q "versionName='2.6'" release-badging.txt
+          grep -q "versionName='2.7'" release-badging.txt
           grep -q "application-label:'Munqidh'" release-badging.txt
           grep -q "application-icon" release-badging.txt
           "${APKSIGNER}" verify --verbose "${APK}"
