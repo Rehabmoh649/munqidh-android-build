@@ -394,8 +394,8 @@ _account_html = _account_once(
     'AAL2 friendly error'
 )
 
-_account_gradle, _code_count = _re.subn(r'versionCode\s+\d+', 'versionCode 14', _account_gradle, count=1)
-_account_gradle, _name_count = _re.subn(r'versionName\s+"[^"]+"', 'versionName "2.3"', _account_gradle, count=1)
+_account_gradle, _code_count = _re.subn(r'versionCode\s+\d+', 'versionCode 15', _account_gradle, count=1)
+_account_gradle, _name_count = _re.subn(r'versionName\s+"[^"]+"', 'versionName "2.4"', _account_gradle, count=1)
 if _code_count != 1 or _name_count != 1:
     raise SystemExit(f'Could not set v2.3 (versionCode={_code_count}, versionName={_name_count})')
 if 'ensureAccountMfa("updatePassword")' not in _account_html or 'pendingMfaAction = action || null;' not in _account_html:
