@@ -394,14 +394,14 @@ _account_html = _account_once(
     'AAL2 friendly error'
 )
 
-_account_gradle, _code_count = _re.subn(r'versionCode\s+\d+', 'versionCode 16', _account_gradle, count=1)
-_account_gradle, _name_count = _re.subn(r'versionName\s+"[^"]+"', 'versionName "2.5"', _account_gradle, count=1)
+_account_gradle, _code_count = _re.subn(r'versionCode\s+\d+', 'versionCode 17', _account_gradle, count=1)
+_account_gradle, _name_count = _re.subn(r'versionName\s+"[^"]+"', 'versionName "2.6"', _account_gradle, count=1)
 if _code_count != 1 or _name_count != 1:
-    raise SystemExit(f'Could not set v2.5 (versionCode={_code_count}, versionName={_name_count})')
+    raise SystemExit(f'Could not set v2.6 (versionCode={_code_count}, versionName={_name_count})')
 if 'ensureAccountMfa("updatePassword")' not in _account_html or 'pendingMfaAction = action || null;' not in _account_html:
     raise SystemExit('AAL2 password-update assertions failed')
 _account_html_path.write_text(_account_html, encoding='utf-8')
 _account_gradle_path.write_text(_account_gradle, encoding='utf-8')
 print('Added AAL2 step-up verification before password update.')
 print('TOTP success resumes password update only after confirming currentLevel=aal2.')
-print('Updated app version to 2.5 (versionCode 16).')
+print('Updated app version to 2.6 (versionCode 17).')
