@@ -85,6 +85,13 @@ page = once(
     "clear emergency access state"
 )
 
+page = once(
+    page,
+    '      $("qrCaption").textContent = "Could not create a secure QR. Check your connection and try again.";\n      toast(authErrorMessage(error), true);\n    }\n  }\n\n  function renderMedCard(el, rec){',
+    '      $("qrCaption").textContent = "Could not create a secure QR. Check your connection and try again.";\n      toast(authErrorMessage(error), true);\n    }\n    renderEmergencyQrCard(rec);\n  }\n\n  function renderMedCard(el, rec){',
+    "render persistent QR on patient pass"
+)
+
 # Add owner-only generation, encrypted persistence, rotation, and revocation.
 emergency_functions = r"""
   function emergencyQrStorageKey(rec){
@@ -163,13 +170,6 @@ emergency_functions = r"""
 
 """
 page = once(page, '  function renderMedCard(el, rec){', emergency_functions + '  function renderMedCard(el, rec){', "Emergency QR functions")
-page = once(
-    page,
-    '      toast(authErrorMessage(error), true);\n    }\n  }\n\n  function renderMedCard(el, rec){',
-    '      toast(authErrorMessage(error), true);\n    }\n    renderEmergencyQrCard(rec);\n  }\n\n  function renderMedCard(el, rec){',
-    "render persistent QR on patient pass"
-)
-
 # Distinguish emergency cards from temporary one-time QR tokens.
 parse_old = """  function parseQrToken(value){
     var raw = String(value || "").trim();
