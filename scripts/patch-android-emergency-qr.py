@@ -57,7 +57,7 @@ emergency_card = """      <div class="card emergency-qr-card" id="emergencyQrCar
           <button class="btn btn-outline" id="printEmergencyQrBtn" type="button" style="display:none">Print or Save Emergency Card</button>
           <button class="btn btn-ghost" id="revokeEmergencyQrBtn" type="button" style="display:none">Revoke Lost or Old Card</button>
         </div>
-        <p class="emergency-qr-security-note">The QR contains no medical details. It is reusable until revoked or replaced. Only approved doctors and paramedics with an AAL2-verified Munqidh session can view the limited emergency summary. Each scan is recorded.</p>
+        <p class="emergency-qr-security-note">The QR contains no medical details. It is reusable until revoked or replaced. Only approved doctors and paramedics with an AAL2-verified Munqidh session can view the limited emergency summary. Every successful authorized access is recorded.</p>
       </div>
 
 """
@@ -111,7 +111,7 @@ emergency_functions = r"""
       caption.textContent = "Create and store this card in the installed Android app so its secret is protected by Android Keystore.";
       if(createButton) createButton.disabled = true;
       if(printButton) printButton.style.display = "none";
-      if(revokeButton) revokeButton.style.display = "none";
+      if(revokeButton){ revokeButton.style.display = ""; revokeButton.textContent = "Revoke any active Emergency QR"; }
       return;
     }
     var token = nativeSecureGet(emergencyQrStorageKey(rec));
@@ -119,7 +119,7 @@ emergency_functions = r"""
       caption.textContent = "No persistent Emergency QR is stored on this phone yet.";
       if(createButton){ createButton.disabled = false; createButton.textContent = "Create Emergency QR"; }
       if(printButton) printButton.style.display = "none";
-      if(revokeButton) revokeButton.style.display = "none";
+      if(revokeButton){ revokeButton.style.display = ""; revokeButton.textContent = "Revoke any active Emergency QR"; }
       return;
     }
     var qr = qrcode(0, "M");
@@ -129,7 +129,7 @@ emergency_functions = r"""
     caption.textContent = "Reusable Emergency QR · active until you revoke or replace it";
     if(createButton){ createButton.disabled = false; createButton.textContent = "Replace Emergency QR (old card stops working)"; }
     if(printButton) printButton.style.display = "";
-    if(revokeButton) revokeButton.style.display = "";
+    if(revokeButton){ revokeButton.style.display = ""; revokeButton.textContent = "Revoke Lost or Existing Card"; }
   }
 
   async function createOrReplaceEmergencyQrCard(){
