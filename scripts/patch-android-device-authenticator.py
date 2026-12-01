@@ -325,7 +325,8 @@ new_continue = r'''  async function continueAccountMfa(){
       // Munqidh enrolls a second, device-bound TOTP factor and keeps the original
       // factor available as a recovery method.
       if(currentMfa.mode === "challenge" && hasNativeSecureStorage() && !readDeviceAuthenticator()){
-        var stored = await enrollDeviceAuthenticator(false);
+        var stored = false;
+        try{ stored = await enrollDeviceAuthenticator(false); }catch(deviceError){ stored = false; }
         if(stored) toast("Munqidh Authenticator is now securely stored on this phone. It remains after sign-out and is replaced when another account signs in.");
         else toast("Your existing Authenticator remains active. Munqidh could not save a device Authenticator, so a code may still be required next time.", true);
       }
