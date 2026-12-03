@@ -438,51 +438,49 @@ functions = r'''  function clinicianRequestFieldValue(id){
     if(!file) return false;
     var allowed = ["application/pdf","image/jpeg","image/png"];
     if(allowed.indexOf(file.type) < 0) throw new Error("Only PDF, JPG and PNG documents are accepted.");
-    if(file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error("Each document must be smaller than or equal to 10 MB.");
+    if(file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error("Each document must be no larger than 10 MB.");
     var extension = file.name.indexOf(".") >= 0 ? file.name.split(".").pop().toLowerCase() : "";
     if(["pdf","jpg","jpeg","png"].indexOf(extension) < 0) throw new Error("The selected file extension is not supported.");
-    // Avoid the x-upsert header on Android WebView. A stable per-file path plus
-    // an existence check makes retries safe without requiring overwrite uploads.
-    var objectName = documentType + "-" + file.size + "-" + file.lastModified + "." + extension;
-    var folder = AUTH_USER.id + "/" + requestId;
-    var path = folder + "/" + objectName;
-    var uploadResult = null;
-    var lastUploadError = null;
-    for(var attempt = 1; attempt <= 3; attempt++){
-      try{
-        uploadResult = await supabaseClient.storage.from(CLINICIAN_APPLICATION_BUCKET).upload(path, file, {
-          cacheControl:"3600", upsert:false, contentType:file.type
-        });
-        if(!uploadResult.error) break;
-        lastUploadError = uploadResult.error;
-        var message = String(uploadResult.error.message || "").toLowerCase();
-        var alreadyExists = message.indexOf("already exists") >= 0 || message.indexOf("duplicate") >= 0 || uploadResult.error.statusCode === "409";
-        if(alreadyExists){
-          var existing = await supabaseClient.storage.from(CLINICIAN_APPLICATION_BUCKET).list(folder, {search:objectName, limit:100});
-          if(existing.error) throw existing.error;
-          if((existing.data || []).some(function(item){ return item.name === objectName; })){ uploadResult = {data:{path:path},error:null}; break; }
-        }
-        var retryable = message.indexOf("fetch") >= 0 || message.indexOf("network") >= 0 || message.indexOf("timeout") >= 0;
-        if(!retryable || attempt === 3) throw uploadResult.error;
-      }catch(uploadException){
-        lastUploadError = uploadException;
-        var exceptionMessage = String(uploadException && uploadException.message || uploadException || "").toLowerCase();
-        var retryableException = exceptionMessage.indexOf("fetch") >= 0 || exceptionMessage.indexOf("network") >= 0 || exceptionMessage.indexOf("timeout") >= 0 || exceptionMessage.indexOf("load failed") >= 0;
-        if(!retryableException || attempt === 3) throw uploadException;
-      }
-      await new Promise(function(resolve){ setTimeout(resolve, 900 * attempt); });
-    }
-    if(!uploadResult || uploadResult.error) throw lastUploadError || new Error("Document upload failed after three attempts.");
 
-    // Upsert metadata by its unique storage_path to keep retries idempotent.
+    var sessionResult = await supabaseClient.auth.getSession();
+    if(sessionResult.error) throw sessionResult.error;
+    var accessToken = sessionResult.data && sessionResult.data.session && sessionResult.data.session.access_token;
+    if(!accessToken) throw new Error("Your session has expired. Please sign in again.");
+
+    // Send multipart/form-data without custom headers. This is a CORS-simple
+    // request and avoids Android WebView failing between Storage OPTIONS and POST.
+    var formData = new FormData();
+    formData.append("access_token", accessToken);
+    formData.append("request_id", requestId);
+    formData.append("document_type", documentType);
+    formData.append("file", file, file.name);
+
+    var response;
+    try{
+      response = await fetch("https://bvyxfddoldxuspvdrutm.supabase.co/functions/v1/upload-clinician-document", {
+        method:"POST",
+        body:formData
+      });
+    }catch(networkError){
+      throw new Error("Could not reach the secure document upload service. Check the connection and try again.");
+    }
+
+    var result;
+    try{ result = await response.json(); }
+    catch(parseError){ throw new Error("The document upload service returned an invalid response."); }
+    if(!response.ok || !result || result.success !== true){
+      throw new Error(result && result.error ? result.error : "Document upload failed (HTTP " + response.status + ").");
+    }
+
+    // Save metadata only after the Edge Function confirms that Storage accepted the file.
     var saved = await supabaseClient.from("clinician_request_documents").upsert({
       request_id:requestId,
       uploader_id:AUTH_USER.id,
       document_type:documentType,
-      storage_path:path,
-      original_name:String(file.name || "document").slice(0,255),
-      mime_type:file.type,
-      size_bytes:file.size
+      storage_path:result.path,
+      original_name:result.original_name || String(file.name || "document").slice(0,255),
+      mime_type:result.mime_type || file.type,
+      size_bytes:result.size_bytes || file.size
     }, {onConflict:"storage_path"});
     if(saved.error) throw saved.error;
     return true;
@@ -516,6 +514,9 @@ functions = r'''  function clinicianRequestFieldValue(id){
       var roleFile = selectedClinicianFile(requestedRole === "doctor" ? "clinicianDoctorLicenseFile" : "clinicianParamedicQualificationFile");
       if(!identityFile) throw new Error("Please select your government-issued ID document.");
       if(!roleFile) throw new Error(requestedRole === "doctor" ? "Please select your professional license." : "Please select your paramedic qualification certificate.");
+      if(identityFile.name === roleFile.name && identityFile.size === roleFile.size && identityFile.lastModified === roleFile.lastModified){
+        throw new Error("Please select two different documents: your government-issued ID and your professional license or qualification certificate.");
+      }
       [identityFile, roleFile, selectedClinicianFile("clinicianOtherDocumentFile")].filter(Boolean).forEach(function(file){
         if(file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error("Each document must be no larger than 10 MB.");
         if(["application/pdf","image/jpeg","image/png"].indexOf(file.type) < 0) throw new Error("Only PDF, JPG and PNG documents are accepted.");
