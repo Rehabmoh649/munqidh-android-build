@@ -727,10 +727,7 @@ functions = r'''  function clinicianRequestFieldValue(id){
     // Older approvals may exist in clinician_approvals without a corresponding
     // clinician_account_requests row. Show those in a separate read-only roster.
     createClinicianReviewText($("clinicianAdminRequestList"),"h2","Active clinician approvals");
-    var approvals = await supabaseClient.from("clinician_approvals")
-      .select("user_id,role,license_reference,verified_by,verified_at,active")
-      .eq("active",true)
-      .order("verified_at",{ascending:false});
+    var approvals = await supabaseClient.rpc("list_active_clinician_approvals");
     if(approvals.error) throw approvals.error;
     if(!approvals.data || !approvals.data.length){
       createClinicianReviewText($("clinicianAdminRequestList"),"div","There are no active clinician approvals.");
@@ -739,7 +736,7 @@ functions = r'''  function clinicianRequestFieldValue(id){
         var card = document.createElement("div");
         card.className = "clinician-review-card";
         var title = document.createElement("h3");
-        title.textContent = (item.role === "doctor" ? "Doctor" : "Paramedic") + " · Active";
+        title.textContent = (item.role === "doctor" ? "Doctor" : "Paramedic") + " · " + (item.email || item.user_id);
         card.appendChild(title);
         var meta = document.createElement("div");
         meta.className = "clinician-review-meta";
