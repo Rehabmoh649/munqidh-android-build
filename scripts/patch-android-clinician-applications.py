@@ -367,14 +367,18 @@ functions = r'''  function clinicianRequestFieldValue(id){
     if(file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error("Each document must be smaller than or equal to 10 MB.");
     var extension = file.name.indexOf(".") >= 0 ? file.name.split(".").pop().toLowerCase() : "";
     if(["pdf","jpg","jpeg","png"].indexOf(extension) < 0) throw new Error("The selected file extension is not supported.");
-    var unique = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,12);
-    var path = AUTH_USER.id + "/" + requestId + "/" + unique + "." + extension;
+    // Use one stable object path per request/document type. If the network
+    // drops after Storage accepts the upload, retrying replaces the same object
+    // instead of creating duplicates or failing on a random-path collision.
+    var path = AUTH_USER.id + "/" + requestId + "/" + documentType;
     var upload = await supabaseClient.storage.from(CLINICIAN_APPLICATION_BUCKET).upload(path, file, {
-      cacheControl:"3600", upsert:false, contentType:file.type
+      cacheControl:"3600", upsert:true, contentType:file.type
     });
     if(upload.error) throw upload.error;
 
-    var inserted = await supabaseClient.from("clinician_request_documents").insert({
+    // Upsert metadata by its unique storage_path. This makes a retry safe even
+    // when the Storage upload succeeded but the metadata response was lost.
+    var saved = await supabaseClient.from("clinician_request_documents").upsert({
       request_id:requestId,
       uploader_id:AUTH_USER.id,
       document_type:documentType,
@@ -382,11 +386,8 @@ functions = r'''  function clinicianRequestFieldValue(id){
       original_name:String(file.name || "document").slice(0,255),
       mime_type:file.type,
       size_bytes:file.size
-    });
-    if(inserted.error){
-      try{ await supabaseClient.storage.from(CLINICIAN_APPLICATION_BUCKET).remove([path]); }catch(ignore){}
-      throw inserted.error;
-    }
+    }, {onConflict:"storage_path"});
+    if(saved.error) throw saved.error;
     return true;
   }
 
