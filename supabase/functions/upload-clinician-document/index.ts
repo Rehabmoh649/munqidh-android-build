@@ -15,8 +15,14 @@ function json(body: unknown, status = 200) {
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { status: 204, headers: corsHeaders });
-  if (req.method === "GET") return json({ service: "upload-clinician-document", status: "ready" });
+  // A 204 response MUST have a null body. Returning "ok" with 204 throws
+  // before CORS preflight can complete, causing browser fetch() to fail.
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+  if (req.method === "GET") {
+    return json({ service: "upload-clinician-document", status: "ready" });
+  }
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
