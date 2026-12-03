@@ -95,7 +95,6 @@ if legacy_card:
 
 request_screen = r'''    <!-- ============ CLINICIAN ACCOUNT REQUEST ============ -->
     <section class="screen" id="screen-clinician-request" aria-label="Request clinician account">
-      <button class="btn btn-ghost" id="backClinicianRequest" type="button">← Back</button>
       <h1 class="screen-title">Request a Doctor / Paramedic Account</h1>
       <p class="screen-sub">All signed-in users can apply. Upload your identity document and the professional credential for the role you request. An administrator must approve the application before clinician access is enabled.</p>
 
@@ -761,7 +760,6 @@ if "refreshClinicianAdminAccess();" not in page:
 handlers = r'''  $("goClinicianRequest").addEventListener("click", openClinicianRequestPage);
   $("goMedicalProfessional").addEventListener("click", openMedicalProfessionalPage);
   $("goClinicianAdmin").addEventListener("click", openClinicianAdminPage);
-  $("backClinicianRequest").addEventListener("click", function(){ show("home"); });
   $("backClinicianAdmin").addEventListener("click", function(){ show("home"); });
   $("clinicianRequestedRole").addEventListener("change", setClinicianRequestRoleFields);
   ["clinicianIdentityFile","clinicianDoctorLicenseFile","clinicianParamedicQualificationFile","clinicianOtherDocumentFile"].forEach(bindClinicianFilePicker);
