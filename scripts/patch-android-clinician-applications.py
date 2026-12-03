@@ -255,7 +255,9 @@ functions = r'''  function clinicianRequestFieldValue(id){
     munqidhAdminAccess = false;
     if(!AUTH_USER || !supabaseClient) return false;
     try{
-      var result = await supabaseClient.rpc("is_munqidh_admin");
+      // Show the admin entry for registered administrators even at AAL1.
+      // The admin page and all review/data RPCs still require AAL2.
+      var result = await supabaseClient.rpc("is_munqidh_admin_member");
       if(result.error) throw result.error;
       munqidhAdminAccess = result.data === true;
       if(button) button.style.display = munqidhAdminAccess ? "" : "none";
@@ -263,6 +265,7 @@ functions = r'''  function clinicianRequestFieldValue(id){
     }catch(error){
       munqidhAdminAccess = false;
       if(button) button.style.display = "none";
+      console.warn("Could not verify administrator membership", error);
       return false;
     }
   }
