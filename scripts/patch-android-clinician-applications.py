@@ -358,6 +358,20 @@ functions = r'''  function clinicianRequestFieldValue(id){
     setClinicianRequestRoleFields();
   }
 
+  function hideLegacyMedicalProfessionalCard(){
+    // The original app's medical-professional card is not always a <button>;
+    // hide it by its distinctive legacy description, regardless of tag type.
+    var legacyText = "Doctors can update records. Paramedics can view emergency information only.";
+    var cards = document.querySelectorAll(".role-card, button, a, [role='button']");
+    cards.forEach(function(card){
+      var text = String(card.innerText || card.textContent || "").replace(/\\s+/g," ").trim();
+      if(text.indexOf(legacyText) >= 0){
+        card.style.setProperty("display","none","important");
+        card.setAttribute("aria-hidden","true");
+      }
+    });
+  }
+
   async function refreshMedicalProfessionalVisibility(){
     var button = $("goMedicalProfessional");
     if(button) button.style.display = "none";
@@ -764,7 +778,11 @@ if "function refreshMedicalProfessionalVisibility()" in page and "medicalProfess
       var result = originalMunqidhShow.apply(this, arguments);
       if(screenName === "home"){
         if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
-        setTimeout(function(){ refreshMedicalProfessionalVisibility(); }, 0);
+        hideLegacyMedicalProfessionalCard();
+        setTimeout(function(){
+          hideLegacyMedicalProfessionalCard();
+          refreshMedicalProfessionalVisibility();
+        }, 0);
       }
       return result;
     };
@@ -779,8 +797,19 @@ if "function refreshMedicalProfessionalVisibility()" in page and "medicalProfess
       }
     });
   }
+  // Remove the old unrestricted card on initial render and any later re-render.
+  hideLegacyMedicalProfessionalCard();
+  if(typeof MutationObserver !== "undefined" && document.body){
+    var legacyMedicalProfessionalObserver = new MutationObserver(function(){
+      hideLegacyMedicalProfessionalCard();
+    });
+    legacyMedicalProfessionalObserver.observe(document.body,{childList:true,subtree:true});
+  }
   // Handles an already-restored session when this patch is initialized.
-  if(AUTH_USER) setTimeout(function(){ refreshMedicalProfessionalVisibility(); }, 0);
+  if(AUTH_USER) setTimeout(function(){
+    hideLegacyMedicalProfessionalCard();
+    refreshMedicalProfessionalVisibility();
+  }, 0);
 '''
     if "medicalProfessionalHomeVisibilityHook" not in page:
         hook = hook.replace("// Refresh the approved-only home card", "// medicalProfessionalHomeVisibilityHook: refresh approved-only card")
