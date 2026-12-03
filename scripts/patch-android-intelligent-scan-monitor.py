@@ -65,7 +65,7 @@ if page.count("</body>") != 1: raise SystemExit("Unique body closing tag not fou
 auth_anchor = '  /* ---------------- authenticated cloud data access ----------------'
 if page.count(auth_anchor) != 1:
     raise SystemExit("Supabase client scope anchor not found; no changes made.")
-page = page.replace(auth_anchor, '  window.__MUNQIDH_SCAN_MONITOR_GET_CLIENT = function(){ return supabaseClient; };\\n\\n' + auth_anchor, 1)
+page = page.replace(auth_anchor, '  window.__MUNQIDH_SCAN_MONITOR_GET_CLIENT = function(){ return supabaseClient; };\n\n' + auth_anchor, 1)
 page = page.replace("</body>", "<script>\n" + js + "\n</script>\n</body>", 1)
 html.write_text(page, encoding="utf-8")
 print("Added isolated admin-only scan monitor modal. Existing patient and emergency UI/handlers are unchanged.")
