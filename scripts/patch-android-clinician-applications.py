@@ -19,6 +19,11 @@ css = r"""
   .clinician-doc-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--hairline); }
   .clinician-doc-row:last-child { border-bottom:0; }
   .clinician-doc-row span { min-width:0; overflow-wrap:anywhere; font-size:12px; }
+  .clinician-admin-tabs { display:flex; gap:8px; overflow-x:auto; padding:4px 0 12px; margin:12px 0; position:sticky; top:0; z-index:5; background:var(--bg,#fff); }
+  .clinician-admin-tab { flex:1 0 auto; border:1px solid var(--hairline); border-radius:12px; padding:10px 14px; background:var(--card,rgba(13,115,119,.04)); color:var(--ink); font-weight:700; }
+  .clinician-admin-tab[aria-selected="true"] { background:var(--surface,rgba(13,115,119,.14)); border-color:var(--brand,#0D7377); color:var(--brand,#0D7377); }
+  .clinician-admin-pane[hidden] { display:none !important; }
+  .clinician-admin-count { display:inline-block; margin-inline-start:6px; opacity:.75; font-size:11px; }
   .clinician-review-card { margin:14px 0; padding:16px; border:1px solid var(--hairline); border-radius:16px; background:var(--card, rgba(13,115,119,.035)); }
   .clinician-review-card h3 { margin:0 0 6px; font-size:16px; }
   .clinician-review-meta { font-size:12px; line-height:1.6; color:var(--ink-soft); margin-bottom:10px; overflow-wrap:anywhere; }
@@ -620,7 +625,8 @@ functions = r'''  function clinicianRequestFieldValue(id){
   }
 
   async function loadClinicianAdminRequests(){
-    $("clinicianAdminRequestList").textContent = "";
+    var root = $("clinicianAdminRequestList");
+    root.textContent = "";
     $("clinicianAdminAccessStatus").textContent = "Verifying administrator permission…";
     var permission = await supabaseClient.rpc("is_munqidh_admin");
     if(permission.error) throw permission.error;
@@ -630,22 +636,76 @@ functions = r'''  function clinicianRequestFieldValue(id){
       throw new Error("Administrator permission is required. Complete MFA verification and try again.");
     }
     munqidhAdminAccess = true;
-    $("clinicianAdminAccessStatus").textContent = "Administrator access verified. Showing pending requests, request history, and active clinician approvals.";
+    $("clinicianAdminAccessStatus").textContent = "Administrator access verified. Select a status tab to review applications and approvals.";
 
-    // Load the complete request history, not only pending items.
     var result = await supabaseClient.from("clinician_account_requests")
       .select("id,user_id,requested_role,full_name,professional_title,license_number,organization,specialty,contact_phone,notes,status,submitted_at,created_at,reviewed_at,decision_note,clinician_request_documents(id,document_type,storage_path,original_name,mime_type,size_bytes,uploaded_at)")
       .in("status",["pending","approved","rejected"])
       .order("submitted_at",{ascending:false});
     if(result.error) throw result.error;
     var requests = result.data || [];
+    var approvalsResult = await supabaseClient.rpc("list_active_clinician_approvals");
+    if(approvalsResult.error) throw approvalsResult.error;
+    var approvals = approvalsResult.data || [];
 
-    createClinicianReviewText($("clinicianAdminRequestList"),"h2","Applications (Pending and History)");
-    if(!requests.length){
-      createClinicianReviewText($("clinicianAdminRequestList"),"div","There are no clinician applications yet.");
-    }
-
+    var groups = {
+      pending: {label:"Pending",items:[],count:0},
+      approved: {label:"Approved",items:[],count:0},
+      rejected: {label:"Rejected",items:[],count:0},
+      active: {label:"Active approvals",items:[],count:approvals.length}
+    };
     requests.forEach(function(request){
+      var key = String(request.status || "").toLowerCase();
+      if(groups[key]) groups[key].items.push(request);
+    });
+    groups.pending.count = groups.pending.items.length;
+    groups.approved.count = groups.approved.items.length + approvals.length;
+    groups.rejected.count = groups.rejected.items.length;
+
+    var tabs = document.createElement("div");
+    tabs.className = "clinician-admin-tabs";
+    tabs.setAttribute("role","tablist");
+    var panes = {};
+    var tabButtons = {};
+    ["pending","approved","rejected"].forEach(function(key){
+      var group = groups[key];
+      var tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "clinician-admin-tab";
+      tab.setAttribute("role","tab");
+      tab.setAttribute("aria-selected","false");
+      tab.textContent = group.label;
+      var count = document.createElement("span");
+      count.className = "clinician-admin-count";
+      count.textContent = String(group.count);
+      tab.appendChild(count);
+      tabs.appendChild(tab);
+      tabButtons[key] = tab;
+      var pane = document.createElement("section");
+      pane.className = "clinician-admin-pane";
+      pane.setAttribute("role","tabpanel");
+      pane.hidden = true;
+      panes[key] = pane;
+      root.appendChild(pane);
+    });
+    var activeTab = "pending";
+    function selectAdminTab(key){
+      activeTab = key;
+      Object.keys(tabButtons).forEach(function(name){
+        var selected = name === key;
+        tabButtons[name].setAttribute("aria-selected",selected ? "true" : "false");
+        panes[name].hidden = !selected;
+      });
+    }
+    Object.keys(tabButtons).forEach(function(key){
+      tabButtons[key].addEventListener("click",function(){selectAdminTab(key);});
+    });
+    root.insertBefore(tabs,root.firstChild);
+
+    function appendEmpty(pane,message){
+      createClinicianReviewText(pane,"p",message);
+    }
+    function renderRequest(request,pane){
       var card = document.createElement("div");
       card.className = "clinician-review-card";
       card.setAttribute("data-request-id",request.id);
@@ -661,16 +721,15 @@ functions = r'''  function clinicianRequestFieldValue(id){
       meta.className = "clinician-review-meta";
       meta.textContent =
         "Submitted: " + (request.submitted_at ? new Date(request.submitted_at).toLocaleString() : "—") +
-        "\nProfessional title: " + (request.professional_title || "—") +
-        "\nLicense / reference: " + (request.license_number || "—") +
-        "\nOrganization: " + (request.organization || "—") +
-        "\nSpecialty / qualification: " + (request.specialty || "—") +
-        "\nContact: " + (request.contact_phone || "—") +
-        "\nApplicant account ID: " + request.user_id +
-        "\nDecision note: " + (request.decision_note || "—") +
-        "\nAdditional notes: " + (request.notes || "—");
+        "\\nProfessional title: " + (request.professional_title || "—") +
+        "\\nLicense / reference: " + (request.license_number || "—") +
+        "\\nOrganization: " + (request.organization || "—") +
+        "\\nSpecialty / qualification: " + (request.specialty || "—") +
+        "\\nContact: " + (request.contact_phone || "—") +
+        "\\nApplicant account ID: " + request.user_id +
+        "\\nDecision note: " + (request.decision_note || "—") +
+        "\\nAdditional notes: " + (request.notes || "—");
       card.appendChild(meta);
-
       var docsTitle = document.createElement("b");
       docsTitle.textContent = "Uploaded documents";
       card.appendChild(docsTitle);
@@ -685,22 +744,32 @@ functions = r'''  function clinicianRequestFieldValue(id){
           label.textContent = doc.document_type.replace(/_/g," ") + " · " + doc.original_name +
             " · " + Math.max(1,Math.round((doc.size_bytes || 0)/1024)) + " KB";
           row.appendChild(label);
-          var view = document.createElement("button");
-          view.type = "button";
-          view.className = "btn btn-outline";
-          view.textContent = "View file";
-          view.addEventListener("click",async function(){
-            view.disabled = true;
-            try{ await previewClinicianRequestDocument(doc); }
-            catch(error){ toast(authErrorMessage(error),true); }
-            finally{ view.disabled = false; }
+          var download = document.createElement("button");
+          download.type = "button";
+          download.className = "btn btn-outline";
+          download.textContent = "Download";
+          download.addEventListener("click",async function(){
+            download.disabled = true;
+            try{
+              var signed = await supabaseClient.storage.from(CLINICIAN_APPLICATION_BUCKET)
+                .createSignedUrl(doc.storage_path,300,{download:doc.original_name || true});
+              if(signed.error) throw signed.error;
+              var url = signed.data && signed.data.signedUrl;
+              if(!url) throw new Error("Could not create a private download link.");
+              var link = document.createElement("a");
+              link.href = url;
+              link.download = doc.original_name || "clinician-document";
+              link.rel = "noopener";
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+            }catch(error){ toast(authErrorMessage(error),true); }
+            finally{ download.disabled = false; }
           });
-          row.appendChild(view);
+          row.appendChild(download);
           card.appendChild(row);
         });
       }
-
-      // Only pending applications can be approved or rejected.
       if(request.status === "pending"){
         var reviewNote = document.createElement("textarea");
         reviewNote.rows = 2;
@@ -709,29 +778,27 @@ functions = r'''  function clinicianRequestFieldValue(id){
         reviewNote.style.width = "100%";
         reviewNote.style.marginTop = "12px";
         card.appendChild(reviewNote);
-
         var actions = document.createElement("div");
         actions.className = "clinician-review-actions";
         var approve = document.createElement("button");
         approve.type = "button"; approve.className = "btn btn-primary"; approve.textContent = "Accept";
         var reject = document.createElement("button");
         reject.type = "button"; reject.className = "btn btn-outline"; reject.textContent = "Reject";
-        approve.addEventListener("click",function(){ reviewClinicianRequest(request.id,"approved",reviewNote.value,card,approve,reject); });
-        reject.addEventListener("click",function(){ reviewClinicianRequest(request.id,"rejected",reviewNote.value,card,approve,reject); });
+        approve.addEventListener("click",function(){ reviewClinicianRequest(request.id,"approved",reviewNote.value,card,approve,reject);});
+        reject.addEventListener("click",function(){ reviewClinicianRequest(request.id,"rejected",reviewNote.value,card,approve,reject);});
         actions.appendChild(approve); actions.appendChild(reject); card.appendChild(actions);
       }
-      $("clinicianAdminRequestList").appendChild(card);
+      pane.appendChild(card);
+    }
+    ["pending","approved","rejected"].forEach(function(key){
+      var items = groups[key].items;
+      if(!items.length) appendEmpty(panes[key],"No " + key + " clinician applications.");
+      items.forEach(function(request){renderRequest(request,panes[key]);});
     });
-
-    // Older approvals may exist in clinician_approvals without a corresponding
-    // clinician_account_requests row. Show those in a separate read-only roster.
-    createClinicianReviewText($("clinicianAdminRequestList"),"h2","Active clinician approvals");
-    var approvals = await supabaseClient.rpc("list_active_clinician_approvals");
-    if(approvals.error) throw approvals.error;
-    if(!approvals.data || !approvals.data.length){
-      createClinicianReviewText($("clinicianAdminRequestList"),"div","There are no active clinician approvals.");
-    }else{
-      approvals.data.forEach(function(item){
+    if(approvals.length){
+      var heading = createClinicianReviewText(panes.approved,"h3","Active clinician approvals");
+      heading.style.marginTop = "18px";
+      approvals.forEach(function(item){
         var card = document.createElement("div");
         card.className = "clinician-review-card";
         var title = document.createElement("h3");
@@ -739,15 +806,15 @@ functions = r'''  function clinicianRequestFieldValue(id){
         card.appendChild(title);
         var meta = document.createElement("div");
         meta.className = "clinician-review-meta";
-        meta.textContent =
-          "Account ID: " + item.user_id +
-          "\nLicense / reference: " + (item.license_reference || "—") +
-          "\nApproved: " + (item.verified_at ? new Date(item.verified_at).toLocaleString() : "—") +
-          "\nVerified by: " + (item.verified_by || "—");
+        meta.textContent = "Account ID: " + item.user_id +
+          "\\nLicense / reference: " + (item.license_reference || "—") +
+          "\\nApproved: " + (item.verified_at ? new Date(item.verified_at).toLocaleString() : "—") +
+          "\\nVerified by: " + (item.verified_by || "—");
         card.appendChild(meta);
-        $("clinicianAdminRequestList").appendChild(card);
+        panes.approved.appendChild(card);
       });
     }
+    selectAdminTab("pending");
   }
 
   async function reviewClinicianRequest(requestId, decision, note, card, approveButton, rejectButton){
