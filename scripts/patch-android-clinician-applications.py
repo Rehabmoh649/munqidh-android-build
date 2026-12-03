@@ -459,6 +459,12 @@ functions = r'''  function clinicianRequestFieldValue(id){
     try{
       response = await fetch("https://bvyxfddoldxuspvdrutm.supabase.co/functions/v1/upload-clinician-document", {
         method:"POST",
+        // Supabase API gateway requires the project API key even when the
+        // function performs its own user-token validation.
+        headers:{
+          "apikey": supabaseClient.supabaseKey,
+          "Authorization": "Bearer " + accessToken
+        },
         body:formData
       });
     }catch(networkError){
