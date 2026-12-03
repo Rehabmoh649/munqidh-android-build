@@ -1,4 +1,5 @@
 name: Build Munqidh Android APK
+# Rebuild after correcting clinician patch script syntax.
 
 on:
   workflow_dispatch:
