@@ -24,6 +24,7 @@ on:
       - 'scripts/patch-android-email-login-no-sms.py'
       - 'scripts/patch-android-email-login-screen.py'
       - 'scripts/patch-android-clinician-applications.py'
+      - 'scripts/patch-android-file-chooser.py'
       - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
 
@@ -323,6 +324,12 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/patch-android-clinician-applications.py
+
+      - name: Enable Android WebView document picker
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-file-chooser.py
 
       - name: Enable AndroidX
         shell: bash
