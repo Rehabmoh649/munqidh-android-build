@@ -409,13 +409,30 @@ functions = r'''  function clinicianRequestFieldValue(id){
     // drops after Storage accepts the upload, retrying replaces the same object
     // instead of creating duplicates or failing on a random-path collision.
     var path = AUTH_USER.id + "/" + requestId + "/" + documentType;
-    var upload = await supabaseClient.storage.from(CLINICIAN_APPLICATION_BUCKET).upload(path, file, {
-      cacheControl:"3600", upsert:true, contentType:file.type
-    });
-    if(upload.error) throw upload.error;
+    var uploadResult = null;
+    var lastUploadError = null;
+    // Retry transient transport failures between CORS preflight and Storage POST.
+    for(var attempt = 1; attempt <= 3; attempt++){
+      try{
+        uploadResult = await supabaseClient.storage.from(CLINICIAN_APPLICATION_BUCKET).upload(path, file, {
+          cacheControl:"3600", upsert:true, contentType:file.type
+        });
+        if(!uploadResult.error) break;
+        lastUploadError = uploadResult.error;
+        var message = String(uploadResult.error.message || "").toLowerCase();
+        var retryable = message.indexOf("fetch") >= 0 || message.indexOf("network") >= 0 || message.indexOf("timeout") >= 0;
+        if(!retryable || attempt === 3) throw uploadResult.error;
+      }catch(uploadException){
+        lastUploadError = uploadException;
+        var exceptionMessage = String(uploadException && uploadException.message || uploadException || "").toLowerCase();
+        var retryableException = exceptionMessage.indexOf("fetch") >= 0 || exceptionMessage.indexOf("network") >= 0 || exceptionMessage.indexOf("timeout") >= 0 || exceptionMessage.indexOf("load failed") >= 0;
+        if(!retryableException || attempt === 3) throw uploadException;
+      }
+      await new Promise(function(resolve){ setTimeout(resolve, 700 * attempt); });
+    }
+    if(!uploadResult || uploadResult.error) throw lastUploadError || new Error("Document upload failed after three attempts.");
 
-    // Upsert metadata by its unique storage_path. This makes a retry safe even
-    // when the Storage upload succeeded but the metadata response was lost.
+    // Upsert metadata by its unique storage_path to keep retries idempotent.
     var saved = await supabaseClient.from("clinician_request_documents").upsert({
       request_id:requestId,
       uploader_id:AUTH_USER.id,
