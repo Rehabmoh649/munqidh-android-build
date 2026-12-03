@@ -1,6 +1,6 @@
 name: Build Munqidh Android APK
 # Use the authenticated multipart upload Edge Function to avoid WebView Storage preflight failures.
-# Rebuild after correcting clinician patch script syntax.
+# Rebuild after removing the duplicate clinician-request Back button.
 
 on:
   workflow_dispatch:
