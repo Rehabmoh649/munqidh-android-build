@@ -76,19 +76,19 @@ elif 'id="goClinicianAdmin"' not in page:
 # Hide that legacy entry unconditionally; only the new database-gated card below
 # is allowed to appear after get_my_clinician_role() confirms an active approval.
 legacy_card = re.search(
-    r'<button\\b(?=[^>]*class=["\\']role-card["\\'])[^>]*>[\\s\\S]*?<b>\\s*I[’\\']m a medical professional\\s*</b>[\\s\\S]*?</button>',
+    r'<button\b(?=[^>]*class=["\']role-card["\'])[^>]*>[\s\S]*?Doctors can update records\. Paramedics can view emergency information only\.[\s\S]*?</button>',
     page,
     flags=re.I,
 )
 if legacy_card:
     legacy_html = legacy_card.group(0)
-    opening = re.search(r'^<button\\b[^>]*>', legacy_html, flags=re.I)
+    opening = re.search(r'^<button\b[^>]*>', legacy_html, flags=re.I)
     if opening:
         tag = opening.group(0)
-        if re.search(r'\\sstyle=["\\'][^"\\']*display\\s*:\\s*none', tag, flags=re.I):
+        if re.search(r'\sstyle=["\'][^"\']*display\s*:\s*none', tag, flags=re.I):
             pass
-        elif re.search(r'\\sstyle=["\\']', tag, flags=re.I):
-            tag = re.sub(r'\\sstyle=(["\\'])(.*?)\\1', lambda m: ' style=' + m.group(1) + m.group(2).rstrip(';') + ';display:none' + m.group(1), tag, count=1, flags=re.I)
+        elif re.search(r'\sstyle=["\']', tag, flags=re.I):
+            tag = re.sub(r'\sstyle=(["\'])(.*?)\1', lambda m: ' style=' + m.group(1) + m.group(2).rstrip(';') + ';display:none' + m.group(1), tag, count=1, flags=re.I)
         else:
             tag = tag[:-1] + ' style="display:none">'
         page = page.replace(opening.group(0), tag, 1)
