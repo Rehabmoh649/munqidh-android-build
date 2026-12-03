@@ -29,6 +29,10 @@ css = r"""
   .clinician-preview-panel iframe { width:100%; height:70vh; border:0; background:#fff; border-radius:10px; }
   .clinician-preview-panel img { display:block; max-width:100%; max-height:70vh; margin:auto; object-fit:contain; }
   .clinician-file-hint { font-size:11px; color:var(--ink-soft); margin-top:5px; line-height:1.45; }
+  .clinician-file-picker { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:7px; }
+  .clinician-file-input { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  .clinician-file-name { min-width:0; overflow-wrap:anywhere; font-size:12px; color:var(--ink-soft); }
+  .clinician-file-picker .btn { flex:0 0 auto; }
   .clinician-inline-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
   .clinician-inline-actions .btn { flex:1; min-width:140px; }
   @media(prefers-color-scheme:dark){
@@ -112,20 +116,36 @@ request_screen = r'''    <!-- ============ CLINICIAN ACCOUNT REQUEST ===========
           <p class="footnote">Accepted formats: PDF, JPG or PNG. Maximum 10 MB per file. Files are stored privately and can only be accessed by you and authorized Munqidh administrators.</p>
           <div class="field">
             <label for="clinicianIdentityFile">Government identity document *</label>
-            <input id="clinicianIdentityFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+            <input id="clinicianIdentityFile" class="clinician-file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="Select identity document">
+            <div class="clinician-file-picker">
+              <button class="btn btn-outline" id="clinicianIdentityFileChoose" type="button">Choose file</button>
+              <span class="clinician-file-name" id="clinicianIdentityFileName">No file selected</span>
+            </div>
             <div class="clinician-file-hint">Required for both doctors and paramedics.</div>
           </div>
           <div class="field" id="clinicianDoctorDocumentField">
             <label for="clinicianDoctorLicenseFile">Professional license *</label>
-            <input id="clinicianDoctorLicenseFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+            <input id="clinicianDoctorLicenseFile" class="clinician-file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="Select license document">
+            <div class="clinician-file-picker">
+              <button class="btn btn-outline" id="clinicianDoctorLicenseFileChoose" type="button">Choose file</button>
+              <span class="clinician-file-name" id="clinicianDoctorLicenseFileName">No file selected</span>
+            </div>
           </div>
           <div class="field" id="clinicianParamedicDocumentField" style="display:none">
             <label for="clinicianParamedicQualificationFile">Paramedic qualification certificate *</label>
-            <input id="clinicianParamedicQualificationFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+            <input id="clinicianParamedicQualificationFile" class="clinician-file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="Select qualification document">
+            <div class="clinician-file-picker">
+              <button class="btn btn-outline" id="clinicianParamedicQualificationFileChoose" type="button">Choose file</button>
+              <span class="clinician-file-name" id="clinicianParamedicQualificationFileName">No file selected</span>
+            </div>
           </div>
           <div class="field">
             <label for="clinicianOtherDocumentFile">Additional supporting document (optional)</label>
-            <input id="clinicianOtherDocumentFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+            <input id="clinicianOtherDocumentFile" class="clinician-file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-label="Select other document">
+            <div class="clinician-file-picker">
+              <button class="btn btn-outline" id="clinicianOtherDocumentFileChoose" type="button">Choose file</button>
+              <span class="clinician-file-name" id="clinicianOtherDocumentFileName">No file selected</span>
+            </div>
           </div>
           <div class="field">
             <label for="clinicianApplicationNotes">Additional information</label>
@@ -323,6 +343,18 @@ functions = r'''  function clinicianRequestFieldValue(id){
     }catch(error){ toast(authErrorMessage(error), true); }
   }
 
+  function bindClinicianFilePicker(inputId){
+    var input = $(inputId);
+    var button = $(inputId + "Choose");
+    var name = $(inputId + "Name");
+    if(!input || !button || !name) return;
+    button.addEventListener("click", function(){ input.click(); });
+    input.addEventListener("change", function(){
+      var file = selectedClinicianFile(inputId);
+      name.textContent = file ? file.name + " (" + Math.max(1,Math.round(file.size/1024)) + " KB)" : "No file selected";
+    });
+  }
+
   function selectedClinicianFile(id){
     var input = $(id);
     return input && input.files && input.files.length ? input.files[0] : null;
@@ -380,6 +412,15 @@ functions = r'''  function clinicianRequestFieldValue(id){
         status:"draft"
       };
       if(requestedRole === "doctor" && !payload.license_number) throw new Error("Enter your professional license number.");
+
+      var identityFile = selectedClinicianFile("clinicianIdentityFile");
+      var roleFile = selectedClinicianFile(requestedRole === "doctor" ? "clinicianDoctorLicenseFile" : "clinicianParamedicQualificationFile");
+      if(!identityFile) throw new Error("Please select your government-issued ID document.");
+      if(!roleFile) throw new Error(requestedRole === "doctor" ? "Please select your professional license." : "Please select your paramedic qualification certificate.");
+      [identityFile, roleFile, selectedClinicianFile("clinicianOtherDocumentFile")].filter(Boolean).forEach(function(file){
+        if(file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error("Each document must be no larger than 10 MB.");
+        if(["application/pdf","image/jpeg","image/png"].indexOf(file.type) < 0) throw new Error("Only PDF, JPG and PNG documents are accepted.");
+      });
 
       var requestId = currentClinicianApplicationId;
       if(requestId){
@@ -603,6 +644,7 @@ handlers = r'''  $("goClinicianRequest").addEventListener("click", openClinician
   $("backClinicianRequest").addEventListener("click", function(){ show("home"); });
   $("backClinicianAdmin").addEventListener("click", function(){ show("home"); });
   $("clinicianRequestedRole").addEventListener("change", setClinicianRequestRoleFields);
+  ["clinicianIdentityFile","clinicianDoctorLicenseFile","clinicianParamedicQualificationFile","clinicianOtherDocumentFile"].forEach(bindClinicianFilePicker);
   $("submitClinicianRequestBtn").addEventListener("click", submitClinicianAccountRequest);
   $("closeClinicianPreview").addEventListener("click", function(){ $("clinicianDocumentPreview").style.display = "none"; });
   $("clinicianDocumentPreview").addEventListener("click",function(event){
