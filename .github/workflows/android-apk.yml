@@ -1,5 +1,5 @@
 name: Build Munqidh Android APK
-# Rebuild after Intelligent Scan Monitor authenticated-client scope fix.
+# Rebuild after fixing Intelligent Scan Monitor JavaScript syntax.
 # Use the authenticated multipart upload Edge Function to avoid WebView Storage preflight failures.
 # Rebuild after removing the duplicate clinician-request Back button.
 # Trigger a fresh APK build containing commit d7fcd17 (single Back button).
