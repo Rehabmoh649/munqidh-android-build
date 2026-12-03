@@ -183,7 +183,6 @@ request_screen = r'''    <!-- ============ CLINICIAN ACCOUNT REQUEST ===========
 
     <!-- ============ CLINICIAN APPLICATION ADMINISTRATION ============ -->
     <section class="screen" id="screen-clinician-admin" aria-label="Verify clinician applications">
-      <button class="btn btn-ghost" id="backClinicianAdmin" type="button">← Back</button>
       <h1 class="screen-title">Clinician Verification</h1>
       <p class="screen-sub">Administrator-only review queue. Inspect the applicant details and private supporting documents before making a decision.</p>
       <div class="clinician-request-status" id="clinicianAdminAccessStatus">Checking administrator permission…</div>
@@ -811,7 +810,6 @@ if "refreshClinicianAdminAccess();" not in page:
 handlers = r'''  $("goClinicianRequest").addEventListener("click", openClinicianRequestPage);
   $("goMedicalProfessional").addEventListener("click", openMedicalProfessionalPage);
   $("goClinicianAdmin").addEventListener("click", openClinicianAdminPage);
-  $("backClinicianAdmin").addEventListener("click", function(){ show("home"); });
   $("clinicianRequestedRole").addEventListener("change", setClinicianRequestRoleFields);
   ["clinicianIdentityFile","clinicianDoctorLicenseFile","clinicianParamedicQualificationFile","clinicianOtherDocumentFile"].forEach(bindClinicianFilePicker);
   $("submitClinicianRequestBtn").addEventListener("click", submitClinicianAccountRequest);
