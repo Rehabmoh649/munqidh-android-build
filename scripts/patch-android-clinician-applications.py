@@ -364,8 +364,9 @@ functions = r'''  function clinicianRequestFieldValue(id){
     var legacyText = "Doctors can update records. Paramedics can view emergency information only.";
     var cards = document.querySelectorAll(".role-card, button, a, [role='button']");
     cards.forEach(function(card){
-      var text = String(card.innerText || card.textContent || "").replace(/\\s+/g," ").trim();
-      if(text.indexOf(legacyText) >= 0){
+      var text = String(card.innerText || card.textContent || "").toLowerCase();
+      if(text.indexOf("doctors can update records.") >= 0 &&
+         text.indexOf("paramedics can view emergency information only.") >= 0){
         card.style.setProperty("display","none","important");
         card.setAttribute("aria-hidden","true");
       }
