@@ -55,7 +55,11 @@ if 'id="goClinicianRequest"' not in page:
     button_start = page.rfind("<button", 0, pos)
     if button_start < 0:
         raise SystemExit("Could not locate the patient role-card button.")
-    home_buttons = r'''<button class="role-card" id="goClinicianRequest" type="button">
+    home_buttons = r'''<button class="role-card" id="goMedicalProfessional" type="button" style="display:none">
+        <div class="role-icon doctor">+</div>
+        <div><b>I'm a Medical Professional</b><p>Open the approved Doctor / Paramedic portal.</p></div>
+      </button>
+      <button class="role-card" id="goClinicianRequest" type="button">
         <div class="role-icon doctor">+</div>
         <div><b>Request Doctor / Paramedic Account</b><p>Submit your credentials and identity documents for review.</p></div>
       </button>
@@ -331,6 +335,40 @@ functions = r'''  function clinicianRequestFieldValue(id){
     }
     $("clinicianRequestFormWrap").style.display = "";
     setClinicianRequestRoleFields();
+  }
+
+  async function refreshMedicalProfessionalVisibility(){
+    var button = $("goMedicalProfessional");
+    if(button) button.style.display = "none";
+    if(!AUTH_USER || !supabaseClient) return false;
+    try{
+      var result = await supabaseClient.rpc("get_my_clinician_role");
+      if(result.error) throw result.error;
+      var role = String(result.data || "").toLowerCase();
+      var approved = role === "doctor" || role === "paramedic";
+      if(button) button.style.display = approved ? "" : "none";
+      return approved;
+    }catch(error){
+      if(button) button.style.display = "none";
+      return false;
+    }
+  }
+
+  async function openMedicalProfessionalPage(){
+    if(!AUTH_USER || !supabaseClient){ toast("Please sign in first.", true); show("login"); return; }
+    var button = $("goMedicalProfessional");
+    if(button) button.style.display = "none";
+    try{
+      var ready = await ensureAccountMfa();
+      if(!ready) return;
+      var role = await loadMyClinicianRole();
+      if(role !== "doctor" && role !== "paramedic") throw new Error("This account does not have an approved Doctor or Paramedic role.");
+      if(button) button.style.display = "";
+      show("scan");
+    }catch(error){
+      if(button) button.style.display = "none";
+      toast(authErrorMessage(error), true);
+    }
   }
 
   async function openClinicianRequestPage(){
@@ -655,6 +693,7 @@ if "refreshClinicianAdminAccess();" not in page:
 
 # Add explicit UI handlers after authentication is initialized.
 handlers = r'''  $("goClinicianRequest").addEventListener("click", openClinicianRequestPage);
+  $("goMedicalProfessional").addEventListener("click", openMedicalProfessionalPage);
   $("goClinicianAdmin").addEventListener("click", openClinicianAdminPage);
   $("backClinicianRequest").addEventListener("click", function(){ show("home"); });
   $("backClinicianAdmin").addEventListener("click", function(){ show("home"); });
@@ -670,6 +709,42 @@ if '$("goClinicianRequest").addEventListener' not in page:
     page = page.replace(insert_anchor, handlers + insert_anchor, 1)
 
 # Include explicit page back targets in the shared back-navigation object.
+# Keep the approved-only professional portal card synchronized with auth and role state.
+if "function refreshMedicalProfessionalVisibility()" in page and "medicalProfessionalHomeVisibilityHook" not in page:
+    hook = r'''
+  // Refresh the approved-only home card whenever the app returns to Home.
+  // The database RPC requires AAL2 and returns a role only for active approvals.
+  if(typeof show === "function"){
+    var originalMunqidhShow = show;
+    show = function(screenName){
+      var result = originalMunqidhShow.apply(this, arguments);
+      if(screenName === "home"){
+        if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
+        setTimeout(function(){ refreshMedicalProfessionalVisibility(); }, 0);
+      }
+      return result;
+    };
+  }
+  if(supabaseClient && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === "function"){
+    supabaseClient.auth.onAuthStateChange(function(event, session){
+      if(!session || !session.user){
+        if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
+      }else{
+        if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
+        setTimeout(function(){ refreshMedicalProfessionalVisibility(); }, 0);
+      }
+    });
+  }
+  // Handles an already-restored session when this patch is initialized.
+  if(AUTH_USER) setTimeout(function(){ refreshMedicalProfessionalVisibility(); }, 0);
+'''
+    if "medicalProfessionalHomeVisibilityHook" not in page:
+        hook = hook.replace("// Refresh the approved-only home card", "// medicalProfessionalHomeVisibilityHook: refresh approved-only card")
+        anchor = '  $("goClinicianRequest").addEventListener("click", openClinicianRequestPage);'
+        if page.count(anchor) != 1:
+            raise SystemExit("Could not locate clinician home-button handlers for role visibility hook.")
+        page = page.replace(anchor, hook + "\n" + anchor, 1)
+
 if 'clinician-admin":"home"' not in page:
     page, n = re.subn(
         back_pattern,
@@ -689,7 +764,8 @@ clear_pattern = r'(function clearSensitiveViewState\(\)\{)'
 if "currentClinicianApplicationId = null;" in page and "clearSensitiveViewState() {\n    currentClinicianApplicationId" not in page:
     page, n = re.subn(
         clear_pattern,
-        r'\1\n    currentClinicianApplicationId = null;\n    currentClinicianApplication = null;\n    munqidhAdminAccess = false;\n    if($("goClinicianAdmin")) $("goClinicianAdmin").style.display = "none";',
+        r'\1\n    currentClinicianApplicationId = null;\n    currentClinicianApplication = null;\n    munqidhAdminAccess = false;\n    if($("goClinicianAdmin")) $("goClinicianAdmin").style.display = "none";
+    if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";',
         page,
         count=1
     )
@@ -699,6 +775,7 @@ if "currentClinicianApplicationId = null;" in page and "clearSensitiveViewState(
 # Keep the new surfaces tied to the existing AAL2 login and server-side policies.
 checks = [
     'id="goClinicianRequest"',
+    'id="goMedicalProfessional"',
     'id="goClinicianAdmin"',
     'id="screen-clinician-request"',
     'id="screen-clinician-admin"',
@@ -713,6 +790,8 @@ checks = [
     'async function loadClinicianAdminRequests()',
     'async function loadMyClinicianApplication()',
     'goClinicianRequest").addEventListener',
+    'goMedicalProfessional").addEventListener',
+    'get_my_clinician_role',
 ]
 for check in checks:
     if check not in page:
