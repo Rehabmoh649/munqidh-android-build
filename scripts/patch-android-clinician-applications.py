@@ -764,8 +764,13 @@ clear_pattern = r'(function clearSensitiveViewState\(\)\{)'
 if "currentClinicianApplicationId = null;" in page and "clearSensitiveViewState() {\n    currentClinicianApplicationId" not in page:
     page, n = re.subn(
         clear_pattern,
-        r'\1\n    currentClinicianApplicationId = null;\n    currentClinicianApplication = null;\n    munqidhAdminAccess = false;\n    if($("goClinicianAdmin")) $("goClinicianAdmin").style.display = "none";
-    if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";',
+        lambda match: match.group(1) + """
+    currentClinicianApplicationId = null;
+    currentClinicianApplication = null;
+    munqidhAdminAccess = false;
+    if($("goClinicianAdmin")) $("goClinicianAdmin").style.display = "none";
+    if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
+""",
         page,
         count=1
     )
