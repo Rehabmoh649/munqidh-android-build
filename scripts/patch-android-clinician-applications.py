@@ -251,22 +251,24 @@ functions = r'''  function clinicianRequestFieldValue(id){
 
   async function refreshClinicianAdminAccess(){
     var button = $("goClinicianAdmin");
-    if(button) button.style.display = "none";
-    munqidhAdminAccess = false;
-    if(!AUTH_USER || !supabaseClient) return false;
+    if(!AUTH_USER || !supabaseClient){
+      munqidhAdminAccess = false;
+      if(button) button.style.display = "none";
+      return false;
+    }
     try{
-      // Show the admin entry for registered administrators even at AAL1.
-      // The admin page and all review/data RPCs still require AAL2.
+      // Do not hide the existing admin entry while refreshing the same session:
+      // token refresh events occur frequently and caused visible flicker.
       var result = await supabaseClient.rpc("is_munqidh_admin_member");
       if(result.error) throw result.error;
       munqidhAdminAccess = result.data === true;
       if(button) button.style.display = munqidhAdminAccess ? "" : "none";
       return munqidhAdminAccess;
     }catch(error){
-      munqidhAdminAccess = false;
-      if(button) button.style.display = "none";
-      console.warn("Could not verify administrator membership", error);
-      return false;
+      // Keep the last known navigation state during a transient network failure.
+      // The admin screen still performs a fresh AAL2 + membership check server-side.
+      console.warn("Could not refresh administrator membership", error);
+      return munqidhAdminAccess;
     }
   }
 
@@ -625,22 +627,23 @@ functions = r'''  function clinicianRequestFieldValue(id){
     if(permission.error) throw permission.error;
     if(permission.data !== true){
       munqidhAdminAccess = false;
-      $("clinicianAdminAccessStatus").textContent = "Administrator permission is required. This page is not available to ordinary accounts.";
-      $("goClinicianAdmin").style.display = "none";
-      throw new Error("Administrator permission is required.");
+      $("clinicianAdminAccessStatus").textContent = "Administrator permission and MFA verification are required.";
+      throw new Error("Administrator permission is required. Complete MFA verification and try again.");
     }
     munqidhAdminAccess = true;
-    $("clinicianAdminAccessStatus").textContent = "Administrator access verified. Uploaded documents are private and signed preview links expire after five minutes.";
+    $("clinicianAdminAccessStatus").textContent = "Administrator access verified. Showing pending requests, request history, and active clinician approvals.";
 
+    // Load the complete request history, not only pending items.
     var result = await supabaseClient.from("clinician_account_requests")
-      .select("id,user_id,requested_role,full_name,professional_title,license_number,organization,specialty,contact_phone,notes,submitted_at,created_at,clinician_request_documents(id,document_type,storage_path,original_name,mime_type,size_bytes,uploaded_at)")
-      .eq("status","pending")
-      .order("submitted_at",{ascending:true});
+      .select("id,user_id,requested_role,full_name,professional_title,license_number,organization,specialty,contact_phone,notes,status,submitted_at,created_at,reviewed_at,decision_note,clinician_request_documents(id,document_type,storage_path,original_name,mime_type,size_bytes,uploaded_at)")
+      .in("status",["pending","approved","rejected"])
+      .order("submitted_at",{ascending:false});
     if(result.error) throw result.error;
     var requests = result.data || [];
+
+    createClinicianReviewText($("clinicianAdminRequestList"),"h2","Applications (Pending and History)");
     if(!requests.length){
-      createClinicianReviewText($("clinicianAdminRequestList"),"div","There are no pending clinician applications.");
-      return;
+      createClinicianReviewText($("clinicianAdminRequestList"),"div","There are no clinician applications yet.");
     }
 
     requests.forEach(function(request){
@@ -648,8 +651,13 @@ functions = r'''  function clinicianRequestFieldValue(id){
       card.className = "clinician-review-card";
       card.setAttribute("data-request-id",request.id);
       var title = document.createElement("h3");
-      title.textContent = request.full_name + " · " + (request.requested_role === "doctor" ? "Doctor" : "Paramedic");
+      title.textContent = (request.full_name || "Applicant") + " · " + (request.requested_role === "doctor" ? "Doctor" : "Paramedic");
       card.appendChild(title);
+      var status = document.createElement("div");
+      status.className = "clinician-request-status";
+      status.textContent = "Status: " + String(request.status || "unknown").toUpperCase() +
+        (request.reviewed_at ? " · Reviewed: " + new Date(request.reviewed_at).toLocaleString() : "");
+      card.appendChild(status);
       var meta = document.createElement("div");
       meta.className = "clinician-review-meta";
       meta.textContent =
@@ -660,6 +668,7 @@ functions = r'''  function clinicianRequestFieldValue(id){
         "\nSpecialty / qualification: " + (request.specialty || "—") +
         "\nContact: " + (request.contact_phone || "—") +
         "\nApplicant account ID: " + request.user_id +
+        "\nDecision note: " + (request.decision_note || "—") +
         "\nAdditional notes: " + (request.notes || "—");
       card.appendChild(meta);
 
@@ -692,25 +701,57 @@ functions = r'''  function clinicianRequestFieldValue(id){
         });
       }
 
-      var reviewNote = document.createElement("textarea");
-      reviewNote.rows = 2;
-      reviewNote.maxLength = 2000;
-      reviewNote.placeholder = "Review note (required when rejecting; optional when approving)";
-      reviewNote.style.width = "100%";
-      reviewNote.style.marginTop = "12px";
-      card.appendChild(reviewNote);
+      // Only pending applications can be approved or rejected.
+      if(request.status === "pending"){
+        var reviewNote = document.createElement("textarea");
+        reviewNote.rows = 2;
+        reviewNote.maxLength = 2000;
+        reviewNote.placeholder = "Review note (required when rejecting; optional when approving)";
+        reviewNote.style.width = "100%";
+        reviewNote.style.marginTop = "12px";
+        card.appendChild(reviewNote);
 
-      var actions = document.createElement("div");
-      actions.className = "clinician-review-actions";
-      var approve = document.createElement("button");
-      approve.type = "button"; approve.className = "btn btn-primary"; approve.textContent = "Accept";
-      var reject = document.createElement("button");
-      reject.type = "button"; reject.className = "btn btn-outline"; reject.textContent = "Reject";
-      approve.addEventListener("click",function(){ reviewClinicianRequest(request.id,"approved",reviewNote.value,card,approve,reject); });
-      reject.addEventListener("click",function(){ reviewClinicianRequest(request.id,"rejected",reviewNote.value,card,approve,reject); });
-      actions.appendChild(approve); actions.appendChild(reject); card.appendChild(actions);
+        var actions = document.createElement("div");
+        actions.className = "clinician-review-actions";
+        var approve = document.createElement("button");
+        approve.type = "button"; approve.className = "btn btn-primary"; approve.textContent = "Accept";
+        var reject = document.createElement("button");
+        reject.type = "button"; reject.className = "btn btn-outline"; reject.textContent = "Reject";
+        approve.addEventListener("click",function(){ reviewClinicianRequest(request.id,"approved",reviewNote.value,card,approve,reject); });
+        reject.addEventListener("click",function(){ reviewClinicianRequest(request.id,"rejected",reviewNote.value,card,approve,reject); });
+        actions.appendChild(approve); actions.appendChild(reject); card.appendChild(actions);
+      }
       $("clinicianAdminRequestList").appendChild(card);
     });
+
+    // Older approvals may exist in clinician_approvals without a corresponding
+    // clinician_account_requests row. Show those in a separate read-only roster.
+    createClinicianReviewText($("clinicianAdminRequestList"),"h2","Active clinician approvals");
+    var approvals = await supabaseClient.from("clinician_approvals")
+      .select("user_id,role,license_reference,verified_by,verified_at,active")
+      .eq("active",true)
+      .order("verified_at",{ascending:false});
+    if(approvals.error) throw approvals.error;
+    if(!approvals.data || !approvals.data.length){
+      createClinicianReviewText($("clinicianAdminRequestList"),"div","There are no active clinician approvals.");
+    }else{
+      approvals.data.forEach(function(item){
+        var card = document.createElement("div");
+        card.className = "clinician-review-card";
+        var title = document.createElement("h3");
+        title.textContent = (item.role === "doctor" ? "Doctor" : "Paramedic") + " · Active";
+        card.appendChild(title);
+        var meta = document.createElement("div");
+        meta.className = "clinician-review-meta";
+        meta.textContent =
+          "Account ID: " + item.user_id +
+          "\nLicense / reference: " + (item.license_reference || "—") +
+          "\nApproved: " + (item.verified_at ? new Date(item.verified_at).toLocaleString() : "—") +
+          "\nVerified by: " + (item.verified_by || "—");
+        card.appendChild(meta);
+        $("clinicianAdminRequestList").appendChild(card);
+      });
+    }
   }
 
   async function reviewClinicianRequest(requestId, decision, note, card, approveButton, rejectButton){
@@ -807,13 +848,27 @@ if "function refreshMedicalProfessionalVisibility()" in page and "medicalProfess
     };
   }
   if(supabaseClient && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === "function"){
+    var lastAdminSessionUserId = AUTH_USER && AUTH_USER.id ? AUTH_USER.id : null;
     supabaseClient.auth.onAuthStateChange(function(event, session){
-      if(!session || !session.user){
+      var nextUserId = session && session.user ? session.user.id : null;
+      if(!nextUserId){
+        lastAdminSessionUserId = null;
+        munqidhAdminAccess = false;
+        if($("goClinicianAdmin")) $("goClinicianAdmin").style.display = "none";
         if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
-      }else{
-        if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
-        setTimeout(function(){ refreshMedicalProfessionalVisibility(); }, 0);
+        return;
       }
+      if(lastAdminSessionUserId && lastAdminSessionUserId !== nextUserId){
+        // A different account signed in: clear previous account's admin visibility.
+        munqidhAdminAccess = false;
+        if($("goClinicianAdmin")) $("goClinicianAdmin").style.display = "none";
+      }
+      lastAdminSessionUserId = nextUserId;
+      if($("goMedicalProfessional")) $("goMedicalProfessional").style.display = "none";
+      setTimeout(function(){
+        refreshClinicianAdminAccess();
+        refreshMedicalProfessionalVisibility();
+      }, 0);
     });
   }
   // Remove the old unrestricted card on initial render and any later re-render.
