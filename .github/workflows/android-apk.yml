@@ -28,6 +28,7 @@ on:
       - 'scripts/patch-android-email-login-screen.py'
       - 'scripts/patch-android-clinician-applications.py'
       - 'scripts/patch-android-file-chooser.py'
+      - 'scripts/patch-android-intelligent-scan-monitor.py'
       - 'supabase/migrations/**'
       - '.github/workflows/android-apk.yml'
 
@@ -333,6 +334,12 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/patch-android-file-chooser.py
+
+      - name: Add isolated admin Intelligent Scan Monitor
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/patch-android-intelligent-scan-monitor.py
 
       - name: Enable AndroidX
         shell: bash
