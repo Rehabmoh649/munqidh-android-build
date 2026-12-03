@@ -394,6 +394,7 @@ functions = r'''  function clinicianRequestFieldValue(id){
     if(!AUTH_USER || !supabaseClient){ toast("Please sign in first.", true); return; }
     var button = $("submitClinicianRequestBtn");
     button.disabled = true;
+    var submissionStage = "validating application";
     try{
       var fullName = clinicianRequestFieldValue("clinicianApplicantName");
       var requestedRole = clinicianRequestFieldValue("clinicianRequestedRole");
@@ -422,6 +423,7 @@ functions = r'''  function clinicianRequestFieldValue(id){
         if(["application/pdf","image/jpeg","image/png"].indexOf(file.type) < 0) throw new Error("Only PDF, JPG and PNG documents are accepted.");
       });
 
+      submissionStage = "saving application details";
       var requestId = currentClinicianApplicationId;
       if(requestId){
         var updated = await supabaseClient.from("clinician_account_requests")
@@ -435,22 +437,34 @@ functions = r'''  function clinicianRequestFieldValue(id){
         currentClinicianApplicationId = requestId;
       }
 
+      submissionStage = "uploading identity document";
       await uploadClinicianRequestDocument(requestId,"identity",selectedClinicianFile("clinicianIdentityFile"));
       if(requestedRole === "doctor"){
+        submissionStage = "uploading professional license";
         await uploadClinicianRequestDocument(requestId,"professional_license",selectedClinicianFile("clinicianDoctorLicenseFile"));
       }else{
+        submissionStage = "uploading paramedic qualification certificate";
         await uploadClinicianRequestDocument(requestId,"qualification_certificate",selectedClinicianFile("clinicianParamedicQualificationFile"));
       }
-      await uploadClinicianRequestDocument(requestId,"other",selectedClinicianFile("clinicianOtherDocumentFile"));
+      if(selectedClinicianFile("clinicianOtherDocumentFile")){
+        submissionStage = "uploading additional document";
+        await uploadClinicianRequestDocument(requestId,"other",selectedClinicianFile("clinicianOtherDocumentFile"));
+      }
 
+      submissionStage = "submitting application for administrator review";
       var submitted = await supabaseClient.rpc("submit_my_clinician_request",{p_request_id:requestId});
       if(submitted.error) throw submitted.error;
       currentClinicianApplicationId = null;
       currentClinicianApplication = null;
+      submissionStage = "refreshing application status";
       await loadMyClinicianApplication();
       toast("Your clinician account request and supporting documents were submitted for administrator review.");
     }catch(error){
-      toast(authErrorMessage(error), true);
+      var diagnosticMessage = error && (error.message || error.error_description || error.details)
+        ? String(error.message || error.error_description || error.details)
+        : authErrorMessage(error);
+      console.error("Clinician application failed during: " + submissionStage, error);
+      toast("Request failed while " + submissionStage + ". " + diagnosticMessage, true);
     }finally{
       button.disabled = false;
     }
