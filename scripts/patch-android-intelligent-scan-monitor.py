@@ -43,11 +43,14 @@ js = r"""
       var reasons=document.createElement("div");reasons.className="munqidh-monitor-reasons";reasons.textContent=(r.reasons&&r.reasons.length)?"Signals: "+r.reasons.join(" · "):"No explicit threshold signal; score is model-derived.";card.appendChild(reasons);list.appendChild(card);});
   }
   async function refresh(){var b=el("munqidhMonitorRefresh");if(b)b.disabled=true;status("Running anomaly analysis…");try{
-    if(typeof supabaseClient==="undefined"||!supabaseClient)throw new Error("Supabase session unavailable.");
-    var admin=await supabaseClient.rpc("is_munqidh_admin_member");if(admin.error||admin.data!==true)throw new Error("Administrator permission required.");
-    var session=await supabaseClient.auth.getSession();var access=session.data&&session.data.session&&session.data.session.access_token;if(!access)throw new Error("Sign in again to continue.");
-    var claims=JSON.parse(atob(access.split(".")[1]));if(claims.aal!=="aal2")throw new Error("Authenticator verification (AAL2) is required.");
-    var result=await supabaseClient.functions.invoke("munqidh-intelligent-scan-monitor",{body:{}});if(result.error)throw result.error;if(!result.data||!Array.isArray(result.data.records))throw new Error((result.data&&result.data.error)||"Invalid monitor response.");
+    var client=window.__MUNQIDH_SCAN_MONITOR_GET_CLIENT&&window.__MUNQIDH_SCAN_MONITOR_GET_CLIENT();
+    if(!client)throw new Error("Supabase session unavailable. Please sign in again.");
+    var admin=await client.rpc("is_munqidh_admin_member");if(admin.error||admin.data!==true)throw new Error("Administrator permission required.");
+    var session=await client.auth.getSession();var access=session.data&&session.data.session&&session.data.session.access_token;if(!access)throw new Error("Sign in again to continue.");
+    var payload=access.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
+    while(payload.length%4)payload+="=";
+    var claims=JSON.parse(decodeURIComponent(Array.prototype.map.call(atob(payload),function(c){return "%"+("00"+c.charCodeAt(0).toString(16)).slice(-2);}).join("")));if(claims.aal!=="aal2")throw new Error("Authenticator verification (AAL2) is required.");
+    var result=await client.functions.invoke("munqidh-intelligent-scan-monitor",{body:{}});if(result.error)throw result.error;if(!result.data||!Array.isArray(result.data.records))throw new Error((result.data&&result.data.error)||"Invalid monitor response.");
     render(result.data);status("Analysis completed · "+new Date(result.data.generated_at).toLocaleString()+" · "+result.data.model+" · synthetic baseline");
   }catch(e){status(e&&e.message?e.message:"Unable to load scan analysis.",true);}finally{if(b)b.disabled=false;}}
   function open(){el("munqidhMonitorBackdrop").style.display="flex";refresh();}
@@ -57,6 +60,12 @@ js = r"""
 })();
 """
 if page.count("</body>") != 1: raise SystemExit("Unique body closing tag not found.")
+# The main app creates Supabase inside a private IIFE. Expose only a getter so
+# the isolated monitor can reuse the authenticated client without leaking auth state.
+auth_anchor = '  /* ---------------- authenticated cloud data access ----------------'
+if page.count(auth_anchor) != 1:
+    raise SystemExit("Supabase client scope anchor not found; no changes made.")
+page = page.replace(auth_anchor, '  window.__MUNQIDH_SCAN_MONITOR_GET_CLIENT = function(){ return supabaseClient; };\\n\\n' + auth_anchor, 1)
 page = page.replace("</body>", "<script>\n" + js + "\n</script>\n</body>", 1)
 html.write_text(page, encoding="utf-8")
 print("Added isolated admin-only scan monitor modal. Existing patient and emergency UI/handlers are unchanged.")
