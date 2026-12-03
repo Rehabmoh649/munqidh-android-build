@@ -374,7 +374,10 @@ functions = r'''  function clinicianRequestFieldValue(id){
 
   async function refreshMedicalProfessionalVisibility(){
     var button = $("goMedicalProfessional");
+    var requestButton = $("goClinicianRequest");
     if(button) button.style.display = "none";
+    // Until the server confirms an active approval, keep the application route available.
+    if(requestButton) requestButton.style.display = "";
     if(!AUTH_USER || !supabaseClient) return false;
     try{
       var result = await supabaseClient.rpc("get_my_clinician_role");
@@ -382,9 +385,16 @@ functions = r'''  function clinicianRequestFieldValue(id){
       var role = String(result.data || "").toLowerCase();
       var approved = role === "doctor" || role === "paramedic";
       if(button) button.style.display = approved ? "" : "none";
+      // Approved clinicians go straight to their professional portal; they no longer
+      // need to see or submit another Doctor / Paramedic account request.
+      if(requestButton) requestButton.style.display = approved ? "none" : "";
       return approved;
     }catch(error){
+      // Fail closed for professional access, but do not hide the application route
+      // when the approval lookup is unavailable.
       if(button) button.style.display = "none";
+      if(requestButton) requestButton.style.display = "";
+      console.warn("Could not refresh clinician approval state", error);
       return false;
     }
   }
